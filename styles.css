@@ -1,4 +1,5 @@
-/* A shelf of tiny worlds: warm paper, brown pencil lettering, soft models. */
+/* A shelf of tiny worlds: warm paper, brown pencil lettering, soft models
+   standing together on one wooden shelf. */
 
 @font-face {
   font-family: "Klee One";
@@ -83,9 +84,8 @@ a { color: inherit; }
   flex-direction: column;
   min-height: 100vh;
   min-height: 100svh;
-  max-width: 100rem;
-  margin: 0 auto;
-  padding: clamp(1.25rem, 3.2vh, 2.5rem) var(--edge) clamp(1.75rem, 4vh, 3rem);
+  padding: clamp(1.25rem, 3.2vh, 2.5rem) max(var(--edge), 50% - 50rem + var(--edge)) clamp(1.75rem, 4vh, 3rem);
+  overflow-x: clip;
 }
 
 .site-header {
@@ -137,12 +137,33 @@ main {
   align-content: center;
 }
 
+/* One camera looks at the whole shelf. js/stage.js reads these numbers to draw
+   the models, and the wood and shadows below are placed with them too, so
+   everything stands on the same board. Lengths are in model units (a base is
+   4 units wide); --u is the size of one unit on screen.
+     --x, --z   where a model stands, from the middle of the shelf
+     --span     width of the shelf each model gets
+     --half     half the length of the board, from its middle to either end
+     --away     distance from the camera to the point it looks at
+     --aim      height of that point above the wood
+     --tilt     how far the camera looks down, in radians */
 .worlds {
+  --u: calc(100cqw / 16.5);
+  --span: 5.5;
+  --half: 8.7;
+  --away: 30;
+  --aim: 1.2;
+  --tilt: 0.55;
+  container-type: inline-size;
+  isolation: isolate;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0 clamp(0rem, 1vw, 1.25rem);
   list-style: none;
 }
+
+.world { --x: 0; --z: -1.1; --layer: 2; }
+.world:first-child { --x: -5.5; --z: 0; --layer: 3; }
+.world:last-child { --x: 5.5; --z: 0; --layer: 3; }
 
 .world {
   display: flex;
@@ -151,23 +172,108 @@ main {
   min-width: 0;
 }
 
-/* The canvas is a little wider than its column, so the models sit close
-   together like pieces on one table. */
 .diorama {
   position: relative;
-  width: 108%;
-  margin: 0 -4%;
-  aspect-ratio: 1 / 1.06;
+  width: calc(var(--span) * var(--u));
+  height: calc(6.65 * var(--u));
+  margin-top: calc(0.7 * var(--u));
   -webkit-tap-highlight-color: transparent;
 }
 
+/* The board is a real box seen through the shelf camera, so both ends slant
+   away as they should. ::before is the top, from 4.6 units behind the middle to
+   3.3 units before it, with a rounded-off edge at both ends; ::after is the
+   front edge, 0.42 units thick. */
+.diorama::before,
+.diorama::after {
+  --camera:
+    perspective(calc(var(--away) * var(--u)))
+    rotateX(calc(var(--tilt) * -1rad));
+  content: "";
+  position: absolute;
+  left: calc(50% - (var(--x) + var(--half)) * var(--u));
+  width: calc(2 * var(--half) * var(--u));
+}
+
+.diorama::before {
+  top: calc(50% - 3.95 * var(--u));
+  height: calc(7.9 * var(--u));
+  border-radius: calc(0.16 * var(--u));
+  background:
+    linear-gradient(90deg, #b0733c, #cb8d51 calc(0.1 * var(--u)), #f3d3a4 calc(0.13 * var(--u)), transparent calc(0.2 * var(--u))),
+    linear-gradient(270deg, #9c6231, #b97b42 calc(0.1 * var(--u)), #ecc796 calc(0.13 * var(--u)), transparent calc(0.2 * var(--u))),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1100' height='600'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.0028 .045' numOctaves='4' seed='8' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .28 0 0 0 0 .12 1.3 0 0 0 -.54'/%3E%3C/filter%3E%3Crect width='1100' height='600' filter='url(%23g)'/%3E%3C/svg%3E") 50% 0,
+    linear-gradient(90deg, rgb(255 240 210 / 0.3), transparent 50%, rgb(122 72 34 / 0.12)),
+    linear-gradient(#cfa06c, #dcb280 10%, #e4bd8b 45%, #ebc797);
+  box-shadow:
+    inset 0 calc(-0.06 * var(--u)) calc(0.05 * var(--u)) rgb(255 233 196 / 0.75),
+    0 calc(-0.1 * var(--u)) calc(0.7 * var(--u)) rgb(122 74 36 / 0.3);
+  transform: var(--camera) translate3d(0, calc(var(--aim) * var(--u)), calc(-0.65 * var(--u))) rotateX(90deg);
+}
+
+/* Reaches a little above the wood, behind the top, to fill its round corners. */
+.diorama::after {
+  z-index: -1;
+  top: calc(50% - 0.25 * var(--u));
+  height: calc(0.5 * var(--u));
+  border-radius: 0 0 calc(0.16 * var(--u)) calc(0.16 * var(--u)) / 0 0 calc(0.08 * var(--u)) calc(0.08 * var(--u));
+  background:
+    linear-gradient(90deg, rgb(110 62 26 / 0.45), transparent calc(0.2 * var(--u)) calc(100% - 0.2 * var(--u)), rgb(110 62 26 / 0.45)),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1100' height='320'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.0028 .085' numOctaves='4' seed='8' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .28 0 0 0 0 .12 1.3 0 0 0 -.54'/%3E%3C/filter%3E%3Crect width='1100' height='320' filter='url(%23g)'/%3E%3C/svg%3E") 30% 40%,
+    linear-gradient(#f3d3a4 16%, #dba066 28%, #cb8d51 66%, #b2763d);
+  box-shadow: 0 calc(0.3 * var(--u)) calc(0.75 * var(--u)) rgb(112 66 30 / 0.42);
+  transform: var(--camera) translate3d(0, calc((var(--aim) + 0.17) * var(--u)), calc(3.3 * var(--u)));
+}
+
+/* The shadows lie flat on the wood, under all three models. The transform is
+   the shelf camera's; js/stage.js turns --yaw along with the model. Through that
+   camera the back of the board looks 0.868 times its length and the front 1.079
+   times, so this outline keeps the shadows on the wood. */
+.diorama__ground {
+  --back: calc(0.868 * var(--half) * var(--u));
+  --front: calc(1.079 * var(--half) * var(--u));
+  --middle: calc(50% - var(--x) * var(--u));
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  clip-path: polygon(
+    calc(var(--middle) - var(--back)) calc(50% - 1.2 * var(--u)),
+    calc(var(--middle) + var(--back)) calc(50% - 1.2 * var(--u)),
+    calc(var(--middle) + var(--front)) calc(100% - 0.36 * var(--u)),
+    calc(var(--middle) - var(--front)) calc(100% - 0.36 * var(--u)));
+  pointer-events: none;
+}
+
+.diorama__shadow {
+  --yaw: -0.62;
+  position: absolute;
+  top: calc(50% - 5 * var(--u));
+  left: calc(50% - (var(--x) + 5) * var(--u));
+  width: calc(10 * var(--u));
+  height: calc(10 * var(--u));
+  max-width: none;
+  transform:
+    perspective(calc(var(--away) * var(--u)))
+    rotateX(calc(var(--tilt) * -1rad))
+    translate3d(calc(var(--x) * var(--u)), calc(var(--aim) * var(--u)), calc(var(--z) * var(--u)))
+    rotateX(90deg)
+    rotateZ(calc(var(--yaw) * -1rad));
+  transition: opacity 0.3s;
+}
+
+.is-away .diorama__shadow { opacity: 0; }
+
+/* Both reach past the box they are framed in, so treetops, palm leaves and
+   wobbles are never cut off. js/stage.js reads this overhang from here. */
 .diorama__poster,
 .diorama__canvas {
   position: absolute;
-  inset: 0;
+  z-index: var(--layer);
+  top: -20%;
+  left: -17%;
   display: block;
-  width: 100%;
-  height: 100%;
+  width: 134%;
+  height: 120%;
 }
 
 .diorama__poster {
@@ -178,17 +284,22 @@ main {
 
 .diorama__canvas {
   opacity: 0;
-  cursor: grab;
+  pointer-events: none;
   transition: opacity 0.45s;
 }
 
-.diorama__canvas:active { cursor: grabbing; }
+.is-3d .diorama,
+.viewer__stage { cursor: grab; }
+
+.is-3d .diorama:active,
+.viewer__stage:active { cursor: grabbing; }
 
 .is-3d .diorama__canvas,
 .viewer .diorama__canvas { opacity: 1; }
 
 .is-3d .diorama__poster {
   opacity: 0;
+  pointer-events: none;
   transition: opacity 0.2s 0.4s;
 }
 
@@ -196,8 +307,9 @@ main {
 
 .world__caption {
   position: relative;
+  z-index: 4;
   max-width: 19rem;
-  margin-top: 0.35rem;
+  margin-top: calc(0.5 * var(--u));
   text-align: center;
 }
 
@@ -255,11 +367,19 @@ h2 {
 .viewer.is-open .viewer__backdrop { opacity: 1; }
 
 .viewer__stage {
+  --above: 3.5rem;
+  --below: 9.5rem;
   position: absolute;
-  inset: 3.5rem 0 9.5rem;
+  inset: var(--above) 0 var(--below);
 }
 
-.viewer__stage .diorama__canvas { position: absolute; }
+/* Fills the window, so a zoomed-in model runs behind the bar and card. */
+.viewer__stage .diorama__canvas {
+  top: calc(-1 * var(--above));
+  left: 0;
+  width: 100%;
+  height: calc(100% + var(--above) + var(--below));
+}
 
 .viewer__bar,
 .viewer__card {
@@ -350,29 +470,37 @@ h2 {
 /* ---------- Narrower screens ---------- */
 
 @media (min-width: 760px) and (max-width: 1080px) {
-  .world__caption { padding-inline: 0.5rem; }
+  .world__caption p { white-space: nowrap; }
 }
 
-/* On short, wide screens the models shrink so the captions stay in view. */
 @media (min-width: 760px) {
-  .diorama {
-    width: min(108%, calc((100svh - 17.5rem) / 1.06));
-    min-width: 15rem;
+  /* The board is 1.138 times as wide as this list, and its ends line up with the
+     headline and the GitHub button. On short, wide screens it is smaller, so
+     the captions stay in view. */
+  .worlds {
+    --fit: calc(100% / 1.138);
+    justify-self: center;
+    width: clamp(min(var(--fit), 44rem), (100svh - 19.5rem) * 2.2, var(--fit));
   }
+  /* All three stand on one board, so only the first draws it. */
+  .world + .world .diorama::before,
+  .world + .world .diorama::after { content: none; }
 }
 
 @media (max-width: 759px) {
   .page { padding-inline: 1.25rem; }
+  /* One model per shelf, each board as wide as the text column at most. */
   .worlds {
+    --half: 3.2;
+    --u: min((100vw - 2.5rem) / 6.9, 5.8rem);
     grid-template-columns: minmax(0, 1fr);
-    gap: 2.25rem;
-    margin-top: 1rem;
+    gap: 1.75rem;
   }
-  .diorama {
-    width: min(100% + 1.5rem, 32rem);
-    margin-inline: -0.75rem;
+  .world:nth-child(n) { --x: 0; --z: 0; }
+  .viewer__stage {
+    --above: 4rem;
+    --below: 11rem;
   }
-  .viewer__stage { inset: 4rem 0 11rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

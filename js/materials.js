@@ -65,6 +65,8 @@ const BAKED_FRAGMENT = /* glsl */ `
   uniform vec4 uPool;   // x0, x1, z0, z1
   uniform vec2 uDepths; // bed, surface
   uniform float uMirror, uTime;
+  uniform vec4 uBeside; // the model next to this one: x, z, radius, height
+  uniform vec3 uSun;    // where the light in the room comes from
   varying vec2 vUv;
   varying vec3 vN, vW, vL;
   ${NOISE}
@@ -78,6 +80,15 @@ const BAKED_FRAGMENT = /* glsl */ `
     float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
     float hi = pow(clamp(dot(n, normalize(uKey + v)), 0.0, 1.0), 22.0);
     c += c * rim * 0.28 + vec3(1.0, 0.9, 0.74) * lum * hi * 0.16;
+    // The next model along the shelf throws a soft shadow onto this one.
+    if (uBeside.z > 0.0) {
+      float flatSun = length(uSun.xz);
+      vec2 l = uSun.xz / flatSun, q = uBeside.xy - vW.xz;
+      float aside = abs(q.x * l.y - q.y * l.x);
+      float over = vL.y + max(dot(q, l) - uBeside.z, 0.0) * uSun.y / flatSun;
+      float shade = (1.0 - smoothstep(uBeside.z * 0.5, uBeside.z * 1.1, aside)) * (1.0 - smoothstep(0.3, uBeside.w, over));
+      c *= mix(vec3(1.0), vec3(0.64, 0.57, 0.60), shade * smoothstep(-0.3, 0.5, dot(n, uSun)));
+    }
     // Light playing over whatever stands in the water.
     if (vL.y < uDepths.y && vL.x > uPool.x && vL.x < uPool.y && vL.z > uPool.z && vL.z < uPool.w) {
       float deep = smoothstep(uDepths.y, uDepths.y - 0.5, vL.y);
@@ -97,6 +108,8 @@ export function sharedUniforms() {
     uMirror: { value: -1 },
     uTime: { value: 0 },
     uKey: { value: new THREE.Vector3(-0.35, 0.8, 0.55) },
+    uSun: { value: new THREE.Vector3(0, 1, 0) },
+    uBeside: { value: new THREE.Vector4() },
   };
 }
 
@@ -396,16 +409,18 @@ export function fallMaterial(shared, length, round = false) {
 export function shadowMaterial(shared, map) {
   return new THREE.ShaderMaterial({
     uniforms: { map: { value: map } },
-    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    vertexShader: 'varying vec2 vUv; varying vec4 vClip; void main() { vUv = uv; vClip = gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: /* glsl */ `
       uniform sampler2D map;
       varying vec2 vUv;
+      varying vec4 vClip;
       void main() {
-        float a = texture2D(map, vec2(vUv.x, 1.0 - vUv.y)).r * 0.8;
-        vec2 q = abs(vUv - 0.5) * 2.0;
-        a *= smoothstep(1.0, 0.8, max(q.x, q.y));
-        vec3 c = mix(vec3(0.60, 0.40, 0.23), vec3(0.33, 0.20, 0.15), a);
-        gl_FragColor = vec4(c * a, a);
+        vec4 c = texture2D(map, vec2(vUv.x, 1.0 - vUv.y));
+        float a = c.a;
+        // Melt into the paper before the canvas ends.
+        vec2 e = abs(vClip.xy / vClip.w);
+        a *= smoothstep(1.0, 0.75, max(e.x, e.y));
+        gl_FragColor = vec4(c.rgb * a, a);
       }
     `,
     transparent: true,
