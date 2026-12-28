@@ -175,6 +175,7 @@ class World:
     def __init__(self, seed=1):
         self.objs = []
         self.part = 'static'
+        self.detail = 1.0  # texture sharpness of the shapes that follow
         self.rng = random.Random(seed)
         self.frame = Matrix.Identity(4)
         self.lights = []
@@ -214,6 +215,8 @@ class World:
         a = me.attributes.new('piece', 'FLOAT', 'FACE')
         v = self.rng.random() if piece is None else piece
         a.data.foreach_set('value', [v] * len(me.polygons))
+        a = me.attributes.new('detail', 'FLOAT', 'FACE')
+        a.data.foreach_set('value', [self.detail] * len(me.polygons))
         o = bpy.data.objects.new('o', me)
         bpy.context.scene.collection.objects.link(o)
         o['part'] = self.part

@@ -47,7 +47,9 @@ def base(w):
         d = side * (0.055 * blocks + 0.03 * noise.noise(p * 6))
         # Keep the footprint inside the 4 x 4 base.
         return d - 0.05 * side
+    w.detail = .6  # plain rock and the sea floor can do with a softer texture
     w.merge(build, rockm(), voxel=0.034, smooth=5, tris=15000, displace=strata)
+    w.detail = 1.0
 
     # Quay paving: irregular warm flagstones with mossy gaps.
     pave = [paint(c, light='#f3dcb6', dark='#b8957a', bump=0.35, bump_scale=16, cavity=0.7) for c in ('#dcbd96', '#e6c9a2', '#cfa98a', '#d9b49a')]
@@ -86,6 +88,7 @@ def base(w):
 
 
 def seabed(w):
+    w.detail = .6
     sand = paint('#d9b98c', light='#f0d9ab', dark='#a98d74', var=0.8, bump=0.4, bump_scale=12)
     w.merge(lambda s: [s.box(2.62, 2.52, 0.1, sand, (0.62, -0.68, 0.32), r=0.03)] + [s.ball(r, sand, (x, y, 0.38), (1, 1, 0.42)) for x, y, r in ((0, -1.5, .3), (1.3, -.3, .35), (1.6, -1.6, .28), (.5, -.5, .32), (-.3, -.2, .3))],
             sand, voxel=0.035, smooth=4, tris=3500, displace=lambda p, n: 0.02 * math.sin(p.x * 13 + p.y * 7 + 2 * noise.noise(p * 2)) * n.z)
@@ -109,6 +112,7 @@ def seabed(w):
             w.ball(.1, c, (0, 0, 0), (1.25, .5, .6), sub=2)
             w.tube([(-.1, 0, 0), (-.16, .01, 0), (-.23, .03, .0)], [.03, .015, .05], cream(), ring=6, flat=.3, refine=2)
             w.ball(.045, cream(), (.03, 0, .035), (1.3, 1, .7), sub=1)
+    w.detail = 1.0
 
 
 def models():
@@ -277,9 +281,9 @@ def stall(w):
             w.box(.12, .02, .26, cream() if i % 2 else red, (-.39 + i * .13, -.345, .1), r=.008)
         w.box(1.04, .3, .045, wood(), (0, -.25, .41), r=.018)
         # Pots, sock, cups and jars.
-        w.lathe([(0, 0), (.075, 0), (.08, .1), (.06, .16), (.05, .17)], steel, (-.33, -.22, .455), seg=16)
+        w.lathe([(0, 0), (.075, 0), (.08, .1), (.06, .16), (.05, .17), (0, .175)], steel, (-.33, -.22, .455), seg=16)
         w.tube([(-.27, -.22, .56), (-.2, -.23, .58), (-.17, -.24, .64)], [.016, .013, .01], steel, ring=6)
-        w.lathe([(0, 0), (.06, 0), (.07, .12), (.06, .2), (.066, .21)], red, (-.14, -.2, .455), seg=16)
+        w.lathe([(0, 0), (.06, 0), (.07, .12), (.06, .2), (.066, .21), (0, .215)], red, (-.14, -.2, .455), seg=16)
         for i, x in enumerate((.04, .15, .26, .37)):
             w.lathe([(0, .0), (.024, 0), (.04, .055), (.036, .055), (.02, .01)], cream(), (x, -.29, .455), seg=12)
             w.cyl(.033, .033, .008, paint('#6b3b26', bump=0), (x, -.29, .497), seg=12, r=0)
@@ -412,10 +416,16 @@ def captain(w):
         '#0d1118': paint('#232a3a', light='#3b4560', bump=0, cavity=.2), '#0b1226': paint('#141a2c', bump=0, cavity=0, edge=0),
     }
     data = models()
-    w.cyl(.265, .26, .1, wood(), (-.925, -1.335, T + .005), seg=32, r=.015)  # a little stand, level with the kerb
+    w.cyl(.265, .26, .1, wood(), (-.925, -1.335, T + .005), seg=48, r=.015)  # a little stand, level with the kerb
+    w.detail = 2.5  # he is small but everyone looks at him first
     with w.at((-.94, -1.31, T + .108), (0, 0, 34), .35):
         for part in data['captain']:
             bm = shape(part)
+            # The game draws both sides of loose cloth. Here only the front shows,
+            # so the cap's side panels and the shirt have to face outwards.
+            if any(e.is_boundary for e in bm.edges) and sum(f.normal.xy.dot(f.calc_center_median().xy) * f.calc_area() for f in bm.faces) < 0:
+                bmesh.ops.reverse_faces(bm, faces=bm.faces)
+                bm.normal_update()
             pile = part['pile']
             if pile:
                 # The game grows fur here; in clay it is a thicker, lumpy coat.
@@ -426,14 +436,15 @@ def captain(w):
             bm.to_mesh(me)
             bm.free()
             size = max(max(part['points'][k::3]) - min(part['points'][k::3]) for k in range(3))
-            count, keep = len(me.polygons), 14 * len(me.polygons) ** .5 * max(.3, min(1, size / .4))
+            # Only the dense coats need thinning; anything coarser shows facets.
+            count, keep = len(me.polygons), 70 * len(me.polygons) ** .5 * max(.35, min(1, size / .4))
             if count > keep:
                 o = bpy.data.objects.new('part', me)
                 bpy.context.scene.collection.objects.link(o)
                 o.modifiers.new('d', 'DECIMATE').ratio = keep / count
                 me = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get()))
                 bpy.data.objects.remove(o)
-            w.add_mesh(me, colours[part['colour']], 55, piece=.6)
+            w.add_mesh(me, colours[part['colour']], 180 if pile else 55, piece=.6)
         # A kopitiam cup and saucer balanced on his mitten.
         x, z, y = data['hand']
         with w.at((x, -y - .03, z + .13)):
@@ -442,6 +453,7 @@ def captain(w):
             w.torus(.132, .012, blue, (0, 0, .165), seg=20, ring=6)
             w.torus(.045, .016, white, (-.165, 0, .11), (90, 0, 0), seg=12, ring=6)
             w.cyl(.122, .122, .01, paint('#6b3b26', bump=0), (0, 0, .16), seg=20, r=0)
+    w.detail = 1.0
 
 
 def seaplane(w):
