@@ -53,7 +53,7 @@ Push to the default branch of `oscarqht/oscarqht.github.io`, then turn on **Sett
 
 ## Changing or adding a world
 
-Needs Blender 5.1, Python with NumPy and Pillow, and `gltf-transform` (`npm i -g @gltf-transform/cli`). The scripts use the Metal GPU backend and the macOS Arial Rounded font; change `studio()` and `FONT` in `tools/blender/kit.py` for other systems.
+Needs Blender 5.1, Python with NumPy and Pillow, and `gltf-transform` (`npm i -g @gltf-transform/cli`). The bake also uses `xatlas` to unwrap the models. Install it once for Blender's own Python: `pip install --target tools/blender/lib --python-version 3.13 --only-binary :all: --no-deps xatlas`. The scripts use the Metal GPU backend and the macOS Arial Rounded font; change `studio()` and `FONT` in `tools/blender/kit.py` for other systems.
 
 ```sh
 blender -b -P tools/blender/preview.py -- captain_kopi preview.png     # quick look, a few seconds
@@ -62,8 +62,9 @@ python tools/pack.py bakes                                             # writes 
 ```
 
 1. Add `tools/blender/<name>.py` with a `build()` that returns a `World`. Keep the base inside x and y from −2 to 2, about 4 tall at most, with water in the front right corner.
-2. Bake and pack it, then describe its live details in `js/worlds.js`.
-3. Copy one `<li class="world">` block in `index.html`. For the still, run `window.__tinyWorlds[i].stage.capture()` in the browser console and save the result as WebP in `assets/dioramas/`.
+2. Set `w.detail` above 1 around small shapes that need a sharper texture, and below 1 for large plain ones.
+3. Bake and pack it, then describe its live details in `js/worlds.js`.
+4. Copy one `<li class="world">` block in `index.html`. For the still, run `window.__tinyWorlds[i].stage.capture()` in the browser console and save the result as WebP in `assets/dioramas/`.
 
 The captain and the Merlion are the game's own models. To copy them again after they change in [captain-kopi](https://github.com/oscarqht/captain-kopi), run `npm install` in that checkout, then:
 

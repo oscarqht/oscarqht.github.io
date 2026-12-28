@@ -3,3 +3,4 @@
 .DS_Store
 .alpha-bro/outputs/
 __pycache__/
+tools/blender/lib/

@@ -39,7 +39,7 @@ function parts(root) {
     out.push({
       colour: `#${o.material.color.getHexString()}`,
       pile: fur ? Math.round((fur.boundingSphere.radius - o.geometry.boundingSphere.radius) * 1e3) / 1e3 : 0,
-      points: round(g.attributes.position.array, 1e3),
+      points: round(g.attributes.position.array, 1e4),
       faces: Array.from(g.index.array),
     });
   });
@@ -87,7 +87,7 @@ merlion.rotation.set(0, 0, 0);
 
 captain.root.updateMatrixWorld(true);
 const hand = arm(-1).localToWorld(V3(0, -0.72, 0.01)).toArray();
-const data = { hand: round(hand, 1e3), captain: parts(captain.root), merlion: parts(merlion) };
+const data = { hand: round(hand, 1e4), captain: parts(captain.root), merlion: parts(merlion) };
 const file = new URL('captain-kopi-models.json.gz', import.meta.url);
 const packed = gzipSync(JSON.stringify(data), { level: 9 });
 writeFileSync(file, packed);

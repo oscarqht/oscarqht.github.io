@@ -46,7 +46,8 @@ for name in names:
     big = img.size[0]
     if big > 2048:
         img.save(f'{out}/{slug}-light-4k.webp', quality=84, method=6)
-    img.resize((2048, 2048), Image.LANCZOS).save(f'{out}/{slug}-light.webp', quality=88, method=6)
+    # Whole 2 x 2 blocks, so the smaller texture keeps the charts apart as well.
+    img.resize((2048, 2048), Image.BOX).save(f'{out}/{slug}-light.webp', quality=88, method=6)
 
     # Shadow on the paper: how much darker the table is than its open corners.
     t = np.load(f'{src}/{name}-table.npy')[..., :3].astype(np.float32).mean(-1)
@@ -63,6 +64,9 @@ for name in names:
     print(name, {f: os.path.getsize(f'{out}/{f}') // 1024 for f in sorted(os.listdir(out)) if f.startswith(slug)})
 
 # Positions the page needs for live water, floating parts and lamp glows.
-data = {n.replace('_', '-'): json.load(open(f'{src}/{n}.json')) for n in ('captain_kopi', 'little_wander', 'voxelume') if os.path.exists(f'{src}/{n}.json')}
-with open(os.path.join(os.path.dirname(__file__), '..', 'js', 'world-data.js'), 'w') as f:
+# Worlds without a fresh bake keep what they had.
+path = os.path.join(os.path.dirname(__file__), '..', 'js', 'world-data.js')
+data = json.loads(open(path).read().split('export default ')[1].rstrip(';\n')) if os.path.exists(path) else {}
+data.update({n.replace('_', '-'): json.load(open(f'{src}/{n}.json')) for n in ('captain_kopi', 'little_wander', 'voxelume') if os.path.exists(f'{src}/{n}.json')})
+with open(path, 'w') as f:
     f.write('// Written by tools/pack.py from the Blender scenes.\nexport default ' + json.dumps(data, indent=1, separators=(',', ':')).replace('\n   ', '').replace('\n  ]', ']') + ';\n')
