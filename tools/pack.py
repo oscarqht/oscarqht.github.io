@@ -49,12 +49,17 @@ for name in names:
     # Whole 2 x 2 blocks, so the smaller texture keeps the charts apart as well.
     img.resize((2048, 2048), Image.BOX).save(f'{out}/{slug}-light.webp', quality=88, method=6)
 
-    # Shadow on the paper: how much darker the table is than its open corners.
+    # The model's shadow as a see-through brown picture: how much darker the
+    # table is than its open corners, fading out before the picture ends.
     t = np.load(f'{src}/{name}-table.npy')[..., :3].astype(np.float32).mean(-1)
     k = 512 // 16
     open_ = np.median(np.concatenate([t[:k, :k].ravel(), t[:k, -k:].ravel(), t[-k:, :k].ravel(), t[-k:, -k:].ravel()]))
     dark = np.clip(1 - np.clip(t / open_, 0, 1) ** (1 / 1.5), 0, 1)
-    Image.fromarray((dark * 255 + .5).astype(np.uint8)).save(f'{out}/{slug}-shadow.webp', quality=90, method=6)
+    q = np.abs((np.arange(len(dark)) + .5) / len(dark) * 2 - 1)
+    edge = np.clip((1 - np.maximum(q[:, None], q[None])) / .2, 0, 1)
+    a = (dark * .8 * edge * edge * (3 - 2 * edge))[..., None]
+    tint = np.array([.60, .40, .23]) * (1 - a) + np.array([.33, .20, .15]) * a
+    Image.fromarray((np.concatenate([tint, a], -1) * 255 + .5).astype(np.uint8), 'RGBA').save(f'{out}/{slug}-shadow.webp', quality=90, method=6)
 
     s = np.load(f'{src}/{name}-surface.npy')[..., :3].astype(np.float32)
     s = s / np.percentile(s.mean(-1), 97)

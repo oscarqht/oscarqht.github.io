@@ -2,7 +2,7 @@
 
 **A shelf of tiny worlds** is Oscar's personal project portfolio, published with GitHub Pages.
 
-Each project is a small clay-like model sitting on warm paper. Drag one to turn it: the body lags behind, twists and wobbles like jelly. Click or tap it to open a larger view with tilt and zoom.
+Each project is a small clay-like model, and all three stand together on one wooden shelf. Drag one to turn it: the body lags behind, twists and wobbles like jelly. Click or tap it to open a larger view with tilt and zoom.
 
 | Project | Diorama | Repository |
 | --- | --- | --- |
@@ -14,6 +14,7 @@ Each project is a small clay-like model sitting on warm paper. Drag one to turn 
 
 - **Models and light:** each world is modelled by a Python script in Blender. Cycles then traces the light once and bakes it into a single texture, so the page shows soft, ray-traced shading without lighting anything live.
 - **Water:** drawn live in the browser. It bends what you see through it, tints with real depth, mirrors the scenery, and carries ripples, drifting light and floating boats.
+- **One shelf:** a single camera looks at the whole shelf, and each model is drawn through its own window onto that view. `styles.css` holds the camera and each model's place; it draws the wood and lays the shadows flat on it, and `js/stage.js` reads the same numbers. Phones give each model its own short shelf.
 - **Jelly:** every material shares one vertex shader that leans, twists, squashes and dents the model.
 - **Keyboard:** Tab to a diorama, use ←/→ to turn it, and Enter to open it. In the larger view, ↑/↓ tilt it and Esc returns to the page.
 - **Reduced motion:** with `prefers-reduced-motion`, the sway, wobble and spin momentum are off and the water stands still.
@@ -31,7 +32,7 @@ js/worlds.js                  Live details of each world: ripples, waterfall, gl
 js/world-data.js              Positions exported from Blender (generated)
 js/vendor/                    The parts of three.js r188 listed in three-entry.js
 assets/worlds/                Per world: model (.glb), baked light (2K and 4K), shadow, water light
-assets/dioramas/*.webp        Still images used as the fallback
+assets/dioramas/*.webp        Still images used as the fallback (`-shelf`: as seen on the shared shelf)
 assets/fonts/                 Klee One (latin, SIL OFL)
 tools/blender/                The scenes, shared modelling kit, preview and bake scripts
 tools/pack.py                 Turns bakes into the files in assets/worlds
@@ -64,7 +65,7 @@ python tools/pack.py bakes                                             # writes 
 1. Add `tools/blender/<name>.py` with a `build()` that returns a `World`. Keep the base inside x and y from −2 to 2, about 4 tall at most, with water in the front right corner.
 2. Set `w.detail` above 1 around small shapes that need a sharper texture, and below 1 for large plain ones.
 3. Bake and pack it, then describe its live details in `js/worlds.js`.
-4. Copy one `<li class="world">` block in `index.html`. For the still, run `window.__tinyWorlds[i].stage.capture()` in the browser console and save the result as WebP in `assets/dioramas/`.
+4. Copy one `<li class="world">` block in `index.html`, then give the new model its `--x` and `--z` in `styles.css` and widen the shelf there (`--u`, `--half`, `--fit` and the grid columns). For the stills, run `window.__tinyWorlds[i].stage.capture()` in the browser console, once at phone width and once at desktop width, and save the results as `<name>.webp` and `<name>-shelf.webp` in `assets/dioramas/`.
 
 The captain and the Merlion are the game's own models. To copy them again after they change in [captain-kopi](https://github.com/oscarqht/captain-kopi), run `npm install` in that checkout, then:
 

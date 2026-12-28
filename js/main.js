@@ -1,7 +1,7 @@
 // Turns each still on the page into an interactive 3D diorama and runs the
 // enlarged viewer. Without WebGL (or JavaScript) the stills stay in place.
 
-import { DioramaStage, supportsWebGL, reducedMotion } from './stage.js';
+import { DioramaStage, shelfSpot, supportsWebGL, reducedMotion } from './stage.js';
 import { WORLDS, loadWorld, loadSharpLight } from './worlds.js';
 
 const worlds = [];
@@ -77,8 +77,7 @@ function bring(world) {
   host.setAttribute('role', 'button');
   host.tabIndex = 0;
   host.setAttribute('aria-label', `${world.title} diorama. Drag or use the arrow keys to turn it; press Enter to take a closer look.`);
-  host.append(stage.canvas);
-  stage.attach(host, 'card');
+  putOnShelf(world);
   stage.setVisible(world.onScreen ?? true);
   stage.setSuspended(current >= 0);
   stage.draw();
@@ -126,22 +125,29 @@ function fillViewer(world) {
   viewer.querySelector('.viewer__count').textContent = `${world.index + 1} / ${worlds.length}`;
 }
 
-function moveInto(world, host, mode) {
-  host.append(world.stage.canvas);
-  world.stage.attach(host, mode);
+function putOnShelf(world) {
+  world.el.classList.remove('is-away');
+  world.host.append(world.stage.canvas);
+  world.stage.attach(world.host, 'card', worlds[world.index - 1]?.host);
+}
+
+function putInViewer(world) {
+  world.el.classList.add('is-away');
+  viewerStage.append(world.stage.canvas);
+  world.stage.attach(viewerStage, 'viewer');
   world.stage.setVisible(true);
   world.stage.draw();
 }
 
-// Animate the canvas from one on-screen rectangle to where it is now.
-function flip(canvas, from, { reverse = false, duration = 460 } = {}) {
-  const to = canvas.getBoundingClientRect();
-  if (reducedMotion() || !from.width || !to.width) return Promise.resolve();
-  const scale = from.height / to.height;
-  const dx = from.left + from.width / 2 - (to.left + to.width / 2);
-  const dy = from.top + from.height / 2 - (to.top + to.height / 2);
-  const start = { transform: `translate(${dx}px, ${dy}px) scale(${scale})` };
-  const end = { transform: 'none' };
+// Fly the model between its spot on the shelf and where it is in the viewer.
+function flip({ stage, host }, { reverse = false, duration = 460 } = {}) {
+  const { canvas } = stage;
+  const from = shelfSpot(host), to = stage.spot();
+  if (reducedMotion() || !from.unit || !to.unit) return Promise.resolve();
+  const box = canvas.getBoundingClientRect();
+  const transformOrigin = `${to.x - box.left}px ${to.y - box.top}px`;
+  const start = { transformOrigin, transform: `translate(${from.x - to.x}px, ${from.y - to.y}px) scale(${from.unit / to.unit})` };
+  const end = { transformOrigin, transform: 'none' };
   const animation = canvas.animate(reverse ? [end, start] : [start, end], {
     duration,
     easing: reverse ? 'cubic-bezier(.45,0,.55,1)' : 'cubic-bezier(.2,.9,.25,1.12)',
@@ -154,17 +160,16 @@ async function openViewer(index) {
   if (animating || current >= 0) return;
   animating = true;
   const world = worlds[index];
-  const from = world.stage.canvas.getBoundingClientRect();
   current = index;
   fillViewer(world);
   worlds.forEach((w) => w.stage?.setSuspended(w !== world));
   document.documentElement.classList.add('viewer-open');
   viewer.showModal();
   viewer.classList.add('is-open');
-  moveInto(world, viewerStage, 'viewer');
+  putInViewer(world);
   world.stage.poke(1.4);
   sharpen(world);
-  await flip(world.stage.canvas, from);
+  await flip(world);
   animating = false;
 }
 
@@ -172,12 +177,13 @@ async function closeViewer() {
   if (animating || current < 0) return;
   animating = true;
   const world = worlds[current];
-  const to = world.host.getBoundingClientRect();
   viewer.classList.remove('is-open');
-  const animation = await flip(world.stage.canvas, to, { reverse: true, duration: 360 });
+  world.el.classList.remove('is-away');
+  const animation = await flip(world, { reverse: true, duration: 360 });
   viewer.close();
   document.documentElement.classList.remove('viewer-open');
-  moveInto(world, world.host, 'card');
+  putOnShelf(world);
+  world.stage.draw();
   animation?.cancel?.();
   worlds.forEach((w) => {
     w.stage?.setSuspended(false);
@@ -197,12 +203,13 @@ async function step(direction) {
   const ready = await wake(next);
   animating = false;
   if (!ready || current < 0) return;
-  moveInto(from, from.host, 'card');
+  putOnShelf(from);
+  from.stage.draw();
   from.stage.setSuspended(true);
   current = next.index;
   next.stage.setSuspended(false);
   fillViewer(next);
-  moveInto(next, viewerStage, 'viewer');
+  putInViewer(next);
   next.stage.poke(1.2);
   sharpen(next);
 }
