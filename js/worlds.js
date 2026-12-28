@@ -1,0 +1,116 @@
+// What each diorama is made of besides its baked model: water, ripples, the
+// waterfall, lamp glows and drifting specks. Positions are x, y (up), z.
+
+import data from './world-data.js';
+import { THREE } from './materials.js';
+
+const BASE = new URL('../assets/worlds/', import.meta.url);
+
+const glows = (slug, size) => (data[slug]?.lamps ?? []).map(([x, y, z, e], i) => [x, y, z, size * (0.7 + 0.5 * Math.min(e, 1.4)), i * 0.37]);
+const scatter = (n, [x0, x1], [y0, y1], [z0, z1], size) => Array.from({ length: n }, (_, i) => {
+  const r = (k) => ((Math.sin((i + 1) * k) * 43758.5453) % 1 + 1) % 1;
+  return [x0 + (x1 - x0) * r(12.9898), y0 + (y1 - y0) * r(78.233), z0 + (z1 - z0) * r(37.719), size * (0.7 + 0.6 * r(4.31)), r(93.1)];
+});
+
+// The Merlion's jet: from its mouth, out over the quay and down into the bay.
+const jet = ([x0, y0, z0], [x1, y1, z1], n = 14) => Array.from({ length: n + 1 }, (_, i) => {
+  const t = i / n;
+  return [x0 + (x1 - x0) * t, y0 + 0.3 * t + (y1 - y0 - 0.3) * t * t, z0 + (z1 - z0) * t, 0.55 + 1.05 * t ** 1.4];
+});
+
+export const WORLDS = {
+  'captain-kopi': {
+    ...data['captain-kopi'],
+    corner: 0.18,
+    // x, z, radius, strength: rings that spread from whatever sits in the water.
+    rings: [[0.4, -0.33, 0.09, 1.2], [0.62, 1.12, 0.42, 0.9], [1.5, 0.02, 0.2, 0.55], [0.28, 0.6, 0.05, 0.35], [0.94, 0.6, 0.05, 0.35], [-0.4, 0.6, 0.05, 0.3], [0.94, 0.17, 0.05, 0.3]],
+    fall: { width: 0.13, round: true, points: jet([-0.74, 2.86, -0.84], [0.4, 0.98, -0.33]) },
+    sprites: { glow: glows('captain-kopi', 0.34) },
+  },
+  'little-wander': {
+    ...data['little-wander'],
+    corner: 0.22,
+    tint: { deep: '#356f8a', milk: '#66a1b8' },
+    rings: [[0.42, -1.06, 0.12, 1.2], [1.36, 1.12, 0.24, 0.7], [0.92, 1.44, 0.04, 0.35], [0.42, 1.44, 0.04, 0.3], [1.3, 0.4, 0.1, 0.25]],
+    fall: { width: 0.3, points: [[0.42, 1.735, -1.93, 0.75], [0.42, 1.735, -1.6, 0.85], [0.42, 1.73, -1.42, 0.95], [0.42, 1.68, -1.28], [0.42, 1.5, -1.2], [0.42, 1.2, -1.15, 1.05], [0.42, 0.89, -1.12, 1.15]] },
+    petal: [0.95, 0.66, 0.2],
+    sprites: {
+      glow: glows('little-wander', 0.42),
+      fly: scatter(16, [-1.7, 1.6], [1.4, 2.3], [-1.1, 1.3], 0.055),
+      fall: scatter(10, [-2, 0], [2.7, 3], [-1.6, 0], 0.036),
+    },
+  },
+  voxelume: {
+    ...data.voxelume,
+    corner: 0.012,
+    tint: { deep: '#376e8f', milk: '#69a1bb' },
+    rings: [],
+    petal: [0.96, 0.62, 0.6],
+    sprites: {
+      glow: glows('voxelume', 0.26),
+      fall: scatter(22, [-1.9, 0.2], [2.2, 3.2], [-0.4, 1.5], 0.036),
+      smoke: data.voxelume?.chimney ? Array.from({ length: 7 }, (_, i) => [...data.voxelume.chimney, 0.17, i / 7]) : [],
+    },
+  },
+};
+
+// Fetch and read a file, trying again if the connection drops part-way.
+async function grab(url, read, tries = 4) {
+  for (let i = 1; ; i++) {
+    try {
+      const response = await fetch(url);
+      if (!response.ok) throw Object.assign(new Error(`${response.status} ${url}`), { final: response.status < 500 });
+      return await response[read]();
+    } catch (error) {
+      if (error.final || i >= tries) throw error;
+      await new Promise((resolve) => { setTimeout(resolve, 250 * 3 ** (i - 1)); });
+    }
+  }
+}
+
+async function picture(url) {
+  const blob = await grab(url, 'blob');
+  // Decode off the main thread, untouched by colour or alpha conversion.
+  return createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+}
+
+let loader;
+async function model(url) {
+  loader ??= new THREE.GLTFLoader().setMeshoptDecoder(THREE.MeshoptDecoder);
+  const gltf = await loader.parseAsync(await grab(url, 'arrayBuffer'), '');
+  const parts = {};
+  gltf.scene.updateMatrixWorld(true);
+  gltf.scene.traverse((node) => {
+    if (!node.isMesh) return;
+    // Unpack the compact attributes into world units, so shaders and picking
+    // can use positions directly.
+    const source = node.geometry;
+    const geometry = new THREE.BufferGeometry();
+    const p = source.attributes.position, n = source.attributes.normal, uv = source.attributes.uv;
+    const pos = new Float32Array(p.count * 3), nor = new Float32Array(p.count * 3), tex = new Float32Array(p.count * 2);
+    const v = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i).applyMatrix4(node.matrixWorld).toArray(pos, i * 3);
+      v.fromBufferAttribute(n, i).transformDirection(node.matrixWorld).toArray(nor, i * 3);
+      tex[i * 2] = uv.getX(i);
+      tex[i * 2 + 1] = uv.getY(i);
+    }
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geometry.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(tex, 2));
+    geometry.setIndex(source.index);
+    let name = node.name;
+    for (let up = node; up && !data[name]; up = up.parent) if (/^(static|plane|prop|boat|pads)/.test(up.name)) { name = up.name; break; }
+    parts[name.match(/^(static|plane|prop|boat|pads)/)?.[1] ?? name] = geometry;
+  });
+  return parts;
+}
+
+export async function loadWorld(slug) {
+  const file = (name) => new URL(`${slug}${name}`, BASE).href;
+  const [parts, light, shadow, surface] = await Promise.all([model(file('.glb')), picture(file('-light.webp')), picture(file('-shadow.webp')), picture(file('-surface.webp'))]);
+  return { parts, light, shadow, surface };
+}
+
+/** The sharper texture used by the enlarged view. */
+export const loadSharpLight = (slug) => picture(new URL(`${slug}-light-4k.webp`, BASE).href);

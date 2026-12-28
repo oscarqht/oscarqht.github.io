@@ -1,0 +1,382 @@
+/* A shelf of tiny worlds: warm paper, brown pencil lettering, soft models. */
+
+@font-face {
+  font-family: "Klee One";
+  src: url("assets/fonts/klee-one-400.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Klee One";
+  src: url("assets/fonts/klee-one-600.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+}
+
+:root {
+  --paper: #f3e1c6;
+  --paper-light: #f6e8d1;
+  --paper-deep: #e4caa5;
+  --card: #fcf3dc;
+  --line: #dcc6a3;
+  --ink: #4a3128;
+  --ink-soft: #7c5f4c;
+  --accent: #a8482a;
+  --edge: clamp(1.25rem, 4vw, 4rem);
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after { box-sizing: border-box; }
+
+html {
+  background: var(--paper);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100svh;
+  color: var(--ink);
+  font: 400 1.0625rem/1.5 "Klee One", "Klee", "Bradley Hand", "Segoe Print", cursive;
+  background: linear-gradient(168deg, var(--paper-light) 0%, var(--paper) 38%, #edd8b8 74%, var(--paper-deep) 100%);
+}
+
+h1,
+h2,
+p,
+ul { margin: 0; padding: 0; }
+
+a { color: inherit; }
+
+:focus-visible {
+  outline: 2.5px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 0.6rem;
+}
+
+.sprite { position: absolute; width: 0; height: 0; }
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.arrow {
+  width: 0.85em;
+  height: 0.85em;
+  margin-left: 0.28em;
+  vertical-align: -0.06em;
+}
+
+/* ---------- Page ---------- */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100svh;
+  max-width: 100rem;
+  margin: 0 auto;
+  padding: clamp(1.25rem, 3.2vh, 2.5rem) var(--edge) clamp(1.75rem, 4vh, 3rem);
+}
+
+.site-header {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: start;
+  gap: 0 1.5rem;
+}
+
+h1 {
+  font-size: clamp(2.1rem, 1.35rem + 2.6vw, 3.6rem);
+  font-weight: 600;
+  line-height: 1.12;
+  letter-spacing: -0.005em;
+  text-wrap: balance;
+}
+
+.lede {
+  grid-column: 1 / -1;
+  margin-top: 0.5rem;
+  color: var(--ink-soft);
+  font-size: clamp(1rem, 0.93rem + 0.28vw, 1.1875rem);
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  min-height: 2.75rem;
+  padding: 0.35rem 1.15rem;
+  border: 1.5px solid var(--line);
+  border-radius: 1.4rem;
+  color: var(--ink);
+  background: var(--card);
+  font: 600 1.0625rem/1.2 "Klee One", cursive;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.2s, border-color 0.2s;
+}
+
+.pill:hover {
+  border-color: #c7a878;
+  background: #fffaf0;
+}
+
+main {
+  display: grid;
+  flex: 1;
+  align-content: center;
+}
+
+.worlds {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 clamp(0rem, 1vw, 1.25rem);
+  list-style: none;
+}
+
+.world {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+}
+
+/* The canvas is a little wider than its column, so the models sit close
+   together like pieces on one table. */
+.diorama {
+  position: relative;
+  width: 108%;
+  margin: 0 -4%;
+  aspect-ratio: 1 / 1.06;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.diorama__poster,
+.diorama__canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.diorama__poster {
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.diorama__canvas {
+  opacity: 0;
+  cursor: grab;
+  transition: opacity 0.45s;
+}
+
+.diorama__canvas:active { cursor: grabbing; }
+
+.is-3d .diorama__canvas,
+.viewer .diorama__canvas { opacity: 1; }
+
+.is-3d .diorama__poster {
+  opacity: 0;
+  transition: opacity 0.2s 0.4s;
+}
+
+.diorama:focus-visible { outline-offset: -8px; border-radius: 2rem; }
+
+.world__caption {
+  position: relative;
+  max-width: 19rem;
+  margin-top: 0.35rem;
+  text-align: center;
+}
+
+h2 {
+  font-size: clamp(1.45rem, 1.15rem + 0.95vw, 1.95rem);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.world__caption p,
+.viewer__caption {
+  margin-top: 0.15rem;
+  color: var(--ink-soft);
+}
+
+.project-link {
+  display: inline-block;
+  padding: 0.5rem 0.4rem;
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: rgb(168 72 42 / 0.35);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.28em;
+}
+
+.project-link:hover { text-decoration-color: currentColor; }
+
+/* ---------- Enlarged view ---------- */
+
+.viewer {
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  color: var(--ink);
+  background: none;
+}
+
+.viewer::backdrop { background: none; }
+
+.viewer__backdrop {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: linear-gradient(168deg, var(--paper-light) 0%, var(--paper) 34%, #edd8b8 72%, var(--paper-deep) 100%);
+  transition: opacity 0.3s;
+}
+
+.viewer.is-open .viewer__backdrop { opacity: 1; }
+
+.viewer__stage {
+  position: absolute;
+  inset: 3.5rem 0 9.5rem;
+}
+
+.viewer__stage .diorama__canvas { position: absolute; }
+
+.viewer__bar,
+.viewer__card {
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+
+.viewer.is-open .viewer__bar,
+.viewer.is-open .viewer__card { opacity: 1; }
+
+.viewer__bar {
+  position: absolute;
+  z-index: 1;
+  top: clamp(1rem, 2.6vh, 1.75rem);
+  left: var(--edge);
+  right: var(--edge);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.viewer__bar .pill { pointer-events: auto; }
+
+.chevron {
+  width: 1em;
+  height: 1em;
+  margin: 0 0.35em 0 -0.25em;
+}
+
+.viewer__count {
+  color: var(--ink-soft);
+  font-size: 1.125rem;
+}
+
+.viewer__card {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  bottom: clamp(0.9rem, 2.6vh, 1.75rem);
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0.75rem;
+  width: min(34rem, calc(100vw - 1.75rem));
+  padding: 0.9rem 0.9rem 0.8rem;
+  border: 1.5px solid #ead9ba;
+  border-radius: 1.6rem;
+  background: var(--card);
+  text-align: center;
+  transform: translateX(-50%);
+}
+
+.viewer__card .project-link { padding-block: 0.3rem 0.2rem; }
+
+.viewer__hint {
+  color: #8a6d57;
+  font-size: 0.9375rem;
+}
+
+.with-touch { display: none; }
+
+@media (pointer: coarse) {
+  .with-mouse { display: none; }
+  .with-touch { display: inline; }
+}
+
+.viewer__nav {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--ink);
+  background: #f3e3c6;
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+
+.viewer__nav:hover { background: #ecd6b0; }
+
+.viewer__nav svg { width: 1.2rem; height: 1.2rem; }
+
+.viewer-open body { overflow: hidden; }
+
+/* ---------- Narrower screens ---------- */
+
+@media (min-width: 760px) and (max-width: 1080px) {
+  .world__caption { padding-inline: 0.5rem; }
+}
+
+/* On short, wide screens the models shrink so the captions stay in view. */
+@media (min-width: 760px) {
+  .diorama {
+    width: min(108%, calc((100svh - 17.5rem) / 1.06));
+    min-width: 15rem;
+  }
+}
+
+@media (max-width: 759px) {
+  .page { padding-inline: 1.25rem; }
+  .worlds {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2.25rem;
+    margin-top: 1rem;
+  }
+  .diorama {
+    width: min(100% + 1.5rem, 32rem);
+    margin-inline: -0.75rem;
+  }
+  .viewer__stage { inset: 4rem 0 11rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after { transition-duration: 0.01ms !important; }
+}

@@ -1,0 +1,5 @@
+# Local reference material for Alpha Bro; never publish it with the site.
+.alpha-bro/attachments/
+.DS_Store
+.alpha-bro/outputs/
+__pycache__/

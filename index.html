@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>A shelf of tiny worlds · oscarqht</title>
+    <meta name="description" content="Personal projects by Oscar: Captain Kopi, Little Wander and Voxelume, each shown as a tiny 3D diorama you can turn and open up.">
+    <meta name="theme-color" content="#f6e8d1">
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://oscarqht.github.io/">
+    <meta property="og:title" content="A shelf of tiny worlds">
+    <meta property="og:description" content="Personal projects by Oscar, each shown as a tiny 3D diorama.">
+    <meta property="og:image" content="https://oscarqht.github.io/assets/og-image.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="Three handmade-looking dioramas on warm paper under the headline A shelf of tiny worlds.">
+    <meta name="twitter:card" content="summary_large_image">
+
+    <link rel="preload" href="assets/fonts/klee-one-600.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="assets/fonts/klee-one-400.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="modulepreload" href="js/vendor/three.bundle.min.js">
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <svg class="sprite" aria-hidden="true" focusable="false">
+      <symbol id="arrow-up-right" viewBox="0 0 16 16">
+        <path d="M4.5 11.5 11.5 4.5M5.5 4.5h6v6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+      </symbol>
+      <symbol id="chevron-left" viewBox="0 0 16 16">
+        <path d="M10 3.5 5.5 8l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      </symbol>
+      <symbol id="chevron-right" viewBox="0 0 16 16">
+        <path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      </symbol>
+    </svg>
+
+    <div class="page">
+      <header class="site-header">
+        <h1>A shelf of tiny worlds</h1>
+        <a class="pill" href="https://github.com/oscarqht">
+          GitHub<svg class="arrow" aria-hidden="true" focusable="false"><use href="#arrow-up-right"/></svg>
+        </a>
+        <p class="lede">Personal projects by Oscar. Drag one to turn it, tap to look closer.</p>
+      </header>
+
+      <main>
+        <ul class="worlds" role="list" aria-label="Projects">
+            <li class="world" data-world="captain-kopi">
+              <div class="diorama">
+                <img
+                  class="diorama__poster"
+                  src="assets/dioramas/captain-kopi.webp"
+                  width="960" height="1018"
+                  alt="Handmade-looking model of Marina Bay: the white-bearded captain waves in front of his kopi stall with a cup of kopi, while a cream and red seaplane floats on clear teal water. Behind him the Merlion spouts water into the bay beside Marina Bay Sands."
+                  decoding="async">
+              </div>
+              <div class="world__caption">
+                <h2>Captain Kopi</h2>
+                <p>Singapore seaplane game.</p>
+                <a class="project-link" href="https://github.com/oscarqht/captain-kopi">
+                  View project<span class="visually-hidden">: Captain Kopi on GitHub</span><svg class="arrow" aria-hidden="true" focusable="false"><use href="#arrow-up-right"/></svg>
+                </a>
+              </div>
+            </li>
+
+            <li class="world" data-world="little-wander">
+              <div class="diorama">
+                <img
+                  class="diorama__poster"
+                  src="assets/dioramas/little-wander.webp"
+                  width="960" height="1018"
+                  alt="Handmade-looking model of a mossy forest: a small purple triangle with a lantern follows stepping stones past glowing lamps and mushrooms, under a big golden tree, towards a wooden bridge, a waterfall and a clear pond."
+                  decoding="async">
+              </div>
+              <div class="world__caption">
+                <h2>Little Wander</h2>
+                <p>Cozy forest exploration.</p>
+                <a class="project-link" href="https://github.com/oscarqht/little-wander">
+                  View project<span class="visually-hidden">: Little Wander on GitHub</span><svg class="arrow" aria-hidden="true" focusable="false"><use href="#arrow-up-right"/></svg>
+                </a>
+              </div>
+            </li>
+
+            <li class="world" data-world="voxelume">
+              <div class="diorama">
+                <img
+                  class="diorama__poster"
+                  src="assets/dioramas/voxelume.webp"
+                  width="960" height="1018"
+                  alt="Model built from small clay blocks: a cottage with a dark stepped roof and glowing windows, pink cherry trees, a stone path and a clear pond with lily pads."
+                  decoding="async">
+              </div>
+              <div class="world__caption">
+                <h2>Voxelume</h2>
+                <p>Minecraft schematic viewer.</p>
+                <a class="project-link" href="https://github.com/oscarqht/voxelume">
+                  View project<span class="visually-hidden">: Voxelume on GitHub</span><svg class="arrow" aria-hidden="true" focusable="false"><use href="#arrow-up-right"/></svg>
+                </a>
+              </div>
+            </li>
+        </ul>
+      </main>
+    </div>
+
+    <dialog class="viewer" aria-labelledby="viewer-title">
+      <div class="viewer__backdrop" aria-hidden="true"></div>
+      <div class="viewer__bar">
+        <button class="pill" type="button" data-viewer-close autofocus>
+          <svg class="chevron" aria-hidden="true" focusable="false"><use href="#chevron-left"/></svg>Back to the shelf
+        </button>
+        <span class="viewer__count" aria-hidden="true"></span>
+      </div>
+      <div class="viewer__stage"></div>
+      <div class="viewer__card">
+        <button class="viewer__nav" type="button" data-viewer-prev aria-label="Previous project">
+          <svg aria-hidden="true" focusable="false"><use href="#chevron-left"/></svg>
+        </button>
+        <div class="viewer__text">
+          <h2 id="viewer-title"></h2>
+          <p class="viewer__caption"></p>
+          <p class="viewer__hint">Drag to turn · <span class="with-mouse">scroll</span><span class="with-touch">pinch</span> to zoom</p>
+          <a class="project-link viewer__link" href="https://github.com/oscarqht">
+            View project<span class="visually-hidden"></span><svg class="arrow" aria-hidden="true" focusable="false"><use href="#arrow-up-right"/></svg>
+          </a>
+        </div>
+        <button class="viewer__nav" type="button" data-viewer-next aria-label="Next project">
+          <svg aria-hidden="true" focusable="false"><use href="#chevron-right"/></svg>
+        </button>
+      </div>
+    </dialog>
+
+    <script type="module" src="js/main.js"></script>
+  </body>
+</html>

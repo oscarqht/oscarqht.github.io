@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "default": "web",
+  "plans": [
+    { "id": "web", "name": "web", "services": [{ "id": "web", "dev_cmd": "python3 -m http.server 5197 --bind 127.0.0.1", "port": 5197, "cwd": "." }] }
+  ]
+}

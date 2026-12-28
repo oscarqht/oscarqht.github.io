@@ -1,0 +1,36 @@
+// The only three.js pieces the dioramas use. js/vendor/three.bundle.min.js is
+// built from this file (see README.md, "Updating three.js").
+export {
+  AdditiveBlending,
+  BackSide,
+  BufferGeometry,
+  Color,
+  DepthTexture,
+  DoubleSide,
+  Float32BufferAttribute,
+  FrontSide,
+  Group,
+  HalfFloatType,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  MathUtils,
+  Matrix4,
+  Mesh,
+  NoBlending,
+  NoColorSpace,
+  PerspectiveCamera,
+  PlaneGeometry,
+  Raycaster,
+  Scene,
+  ShaderMaterial,
+  SRGBColorSpace,
+  Texture,
+  UnsignedIntType,
+  Vector2,
+  Vector3,
+  Vector4,
+  WebGLRenderer,
+  WebGLRenderTarget,
+} from 'three';
+export { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+export { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
