@@ -175,9 +175,9 @@ main {
      --aim      height of that point above the wood
      --tilt     how far the camera looks down, in radians */
 .worlds {
-  --u: calc(100cqw / 16.5);
-  --span: 5.5;
-  --half: 8.7;
+  --span: 6.2;
+  --u: calc(100cqw / 3 / var(--span));
+  --half: 9.8;
   --away: 30;
   --aim: 1.2;
   --tilt: 0.55;
@@ -189,8 +189,8 @@ main {
 }
 
 .world { --x: 0; --z: -1.1; --layer: 2; }
-.world:first-child { --x: -5.5; --z: 0; --layer: 3; }
-.world:nth-child(3) { --x: 5.5; --z: 0; --layer: 3; }
+.world:first-child { --x: -6.2; --z: 0; --layer: 3; }
+.world:nth-child(3) { --x: 6.2; --z: 0; --layer: 3; }
 /* The fourth has the lower shelf to itself. */
 .world:nth-child(4) { --z: 0; grid-column: 1 / -1; }
 
@@ -350,7 +350,7 @@ main {
 .world__caption {
   position: relative;
   z-index: 4;
-  max-width: 19rem;
+  max-width: min(19rem, 100%);
   margin-top: calc(0.5 * var(--u));
   text-align: center;
   text-shadow: 0 0 0.7em var(--halo);
@@ -367,6 +367,7 @@ h2 {
 .viewer__caption {
   margin-top: 0.15rem;
   color: var(--ink-soft);
+  text-wrap: balance;
 }
 
 .project-link {
@@ -688,10 +689,6 @@ h2 {
 
 /* ---------- Narrower screens ---------- */
 
-@media (min-width: 760px) and (max-width: 1080px) {
-  .world__caption p { white-space: nowrap; }
-}
-
 @media (min-width: 760px) {
   /* The board is 1.138 times as wide as this list, and its ends line up with the
      headline and the GitHub button. On short, wide screens it is smaller, so
@@ -712,6 +709,7 @@ h2 {
   .page { padding-inline: 1.25rem; }
   /* One model per shelf, each board as wide as the text column at most. */
   .worlds {
+    --span: 5.5;
     --half: 3.2;
     --u: min((100vw - 2.5rem) / 6.9, 5.8rem);
     grid-template-columns: minmax(0, 1fr);
