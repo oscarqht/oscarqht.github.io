@@ -3,6 +3,7 @@
 
 import data from './world-data.js';
 import { THREE } from './materials.js';
+import { prepare } from './prepare.js';
 
 const BASE = new URL('../assets/worlds/', import.meta.url);
 
@@ -98,65 +99,15 @@ async function picture(url) {
   return createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
 }
 
-// The jelly bends vertices, so a big flat triangle stays put while finer detail
-// on top of it moves. Split long edges, or a squeeze pushes windows inside
-// their walls and shows the unlit clay behind them. An edge is split by its
-// length alone, so neighbouring triangles always agree and no cracks open.
-const LONGEST_EDGE = 0.15;
-
-function refine(pos, nor, tex, index) {
-  const P = Array.from(pos), N = Array.from(nor), T = Array.from(tex);
-  let tris = Array.from(index);
-  let middles;
-  const middle = (a, b) => {
-    const A = a * 3, B = b * 3;
-    if ((P[A] - P[B]) ** 2 + (P[A + 1] - P[B + 1]) ** 2 + (P[A + 2] - P[B + 2]) ** 2 <= LONGEST_EDGE ** 2) return -1;
-    const key = Math.min(a, b) * 2 ** 24 + Math.max(a, b);
-    let m = middles.get(key);
-    if (m === undefined) {
-      m = P.length / 3;
-      middles.set(key, m);
-      const x = N[A] + N[B], y = N[A + 1] + N[B + 1], z = N[A + 2] + N[B + 2], l = Math.hypot(x, y, z) || 1;
-      for (let k = 0; k < 3; k++) P.push((P[A + k] + P[B + k]) / 2);
-      N.push(x / l, y / l, z / l);
-      T.push((T[a * 2] + T[b * 2]) / 2, (T[a * 2 + 1] + T[b * 2 + 1]) / 2);
-    }
-    return m;
-  };
-  do {
-    middles = new Map();
-    const next = [];
-    for (let i = 0; i < tris.length; i += 3) {
-      let [a, b, c] = [tris[i], tris[i + 1], tris[i + 2]];
-      let ab = middle(a, b), bc = middle(b, c), ca = middle(c, a);
-      const cuts = (ab >= 0) + (bc >= 0) + (ca >= 0);
-      if (cuts === 0) {
-        next.push(a, b, c);
-      } else if (cuts === 3) {
-        next.push(a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca);
-      } else {
-        // Turn the triangle until its cut edges come first.
-        while (ab < 0 || (cuts === 2 && bc < 0)) {
-          [a, b, c] = [b, c, a];
-          [ab, bc, ca] = [bc, ca, ab];
-        }
-        if (cuts === 1) next.push(a, ab, c, ab, b, c);
-        else next.push(ab, b, bc, a, ab, bc, a, bc, c);
-      }
-    }
-    tris = next;
-  } while (middles.size);
-  return { pos: P, nor: N, tex: T, index: tris };
-}
-
 let loader;
 async function model(url) {
   loader ??= new THREE.GLTFLoader().setMeshoptDecoder(THREE.MeshoptDecoder);
   const gltf = await loader.parseAsync(await grab(url, 'arrayBuffer'), '');
   const parts = {};
   gltf.scene.updateMatrixWorld(true);
-  gltf.scene.traverse((node) => {
-    if (!node.isMesh) return;
+  const meshes = [];
+  gltf.scene.traverse((node) => { if (node.isMesh) meshes.push(node); });
+  for (const node of meshes) {
     // Unpack the compact attributes into world units, so shaders and picking
     // can use positions directly.
     const source = node.geometry;
@@ -170,17 +121,17 @@ async function model(url) {
       tex[i * 2] = uv.getX(i);
       tex[i * 2 + 1] = uv.getY(i);
     }
-    const fine = refine(pos, nor, tex, source.index.array);
+    const fine = await prepare({ pos, nor, tex, index: source.index.array });
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(fine.pos, 3));
     geometry.setAttribute('normal', new THREE.Float32BufferAttribute(fine.nor, 3));
     geometry.setAttribute('uv', new THREE.Float32BufferAttribute(fine.tex, 2));
-    geometry.setIndex(fine.index);
+    geometry.setIndex(new source.index.constructor(fine.index, 1));
     // The same shape before it was split, plenty for the shadow it throws.
-    geometry.userData.coarse = new THREE.BufferGeometry().setAttribute('position', geometry.attributes.position).setIndex(Array.from(source.index.array));
+    geometry.userData.coarse = new THREE.BufferGeometry().setAttribute('position', geometry.attributes.position).setIndex(source.index);
     let name = node.name;
     for (let up = node; up && !data[name]; up = up.parent) if (/^(static|plane|prop|boat|pads)/.test(up.name)) { name = up.name; break; }
     parts[name.match(/^(static|plane|prop|boat|pads)/)?.[1] ?? name] = geometry;
-  });
+  }
   return parts;
 }
 

@@ -6,6 +6,7 @@
 
 import * as THREE from './vendor/three.bundle.min.js';
 import { light, watchLight } from './daylight.js';
+import { LEAF_TILE, prepare } from './prepare.js';
 
 /** Where the wall stands behind the shelf (the back edge of the board). */
 export const WALL_Z = -4.6;
@@ -52,135 +53,13 @@ watchLight(({ dir: [x, y, z], key, room, lamps, haze, diffuse, rain, snow, wind,
 
 /* ---------- Leaves ---------- */
 
-// The tree outside as one picture: red the boughs near the glass, green the
-// smaller leaves behind them, blue all of it blurred, for light seen hanging in
-// the air. Every twig is painted in its own grey. The shader shows only twigs
-// darker than a limit, so moving that limit makes the tree thick or thin
-// without the leaves ever lining up in a pattern.
-const LEAF_TILE = 14;
-
-function leafPicture(size = 768) {
-  let seed = 4711;
-  const random = (from = 0, to = 1) => { seed = (seed * 16807) % 2147483647; return from + (to - from) * (seed / 2147483647); };
-
-  const layer = (width, draw) => {
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = width;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(0, 0, width, width);
-    ctx.globalCompositeOperation = 'darken'; // the commonest twig wins
-    ctx.lineCap = 'round';
-    ctx.scale(width / LEAF_TILE, width / LEAF_TILE);
-    // Whatever leaves one side comes back in on the other.
-    draw((x, y, reach, grey, paint) => {
-      ctx.fillStyle = ctx.strokeStyle = `rgb(${Array(3).fill(Math.round(grey * 255)).join(' ')})`;
-      const cx = ((x % LEAF_TILE) + LEAF_TILE) % LEAF_TILE, cy = ((y % LEAF_TILE) + LEAF_TILE) % LEAF_TILE;
-      for (const dx of [-LEAF_TILE, 0, LEAF_TILE]) for (const dy of [-LEAF_TILE, 0, LEAF_TILE]) {
-        const px = cx + dx, py = cy + dy;
-        if (px < -reach || py < -reach || px > LEAF_TILE + reach || py > LEAF_TILE + reach) continue;
-        ctx.save();
-        ctx.translate(px, py);
-        paint(ctx);
-        ctx.restore();
-      }
-    });
-    const pixels = ctx.getImageData(0, 0, width, width).data;
-    return Float32Array.from({ length: width * width }, (_, i) => pixels[i * 4] / 255);
-  };
-
-  const leaf = (put, x, y, angle, long, grey) => {
-    const wide = long * random(0.2, 0.36), curl = long * random(-0.16, 0.16);
-    put(x, y, long, grey, (ctx) => {
-      ctx.rotate(angle);
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.bezierCurveTo(long * 0.25, -wide + curl, long * 0.7, -wide * 0.8 + curl, long, 0);
-      ctx.bezierCurveTo(long * 0.7, wide * 0.8 + curl, long * 0.25, wide + curl, 0, 0);
-      ctx.fill();
-    });
-  };
-  // A stem that wanders, with leaves and side twigs wherever they happen to grow.
-  const grow = (put, x, y, angle, { long, thick, size, step, grey, forks = 0 }) => {
-    const droop = random(-0.05, 0.08);
-    for (let run = 0; run < long;) {
-      const gap = step * random(0.5, 1.5), k = 1 - run / long;
-      const dx = Math.cos(angle) * gap, dy = Math.sin(angle) * gap;
-      put(x, y, gap, grey, (ctx) => {
-        ctx.lineWidth = thick * (0.3 + 0.7 * k);
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(dx, dy);
-        ctx.stroke();
-      });
-      x += dx;
-      y += dy;
-      run += gap;
-      if (random() < 0.88) leaf(put, x, y, angle + (random() < 0.5 ? -1 : 1) * random(0.25, 1.35), size * random(0.55, 1.35), grey);
-      if (forks && random() < 0.34) {
-        const side = (random() < 0.5 ? -1 : 1) * random(0.45, 1.1);
-        grow(put, x, y, angle + side, { long: long * random(0.3, 0.55), thick: thick * 0.55, size, step, grey: Math.min(0.84, grey + random(0, 0.16)), forks: forks - 1 });
-      }
-      angle += droop + random(-0.2, 0.2);
-    }
-    leaf(put, x, y, angle, size * random(0.7, 1.1), grey);
-  };
-
-  const near = layer(size, (put) => {
-    for (let i = 0; i < 22; i++) {
-      grow(put, random(0, LEAF_TILE), random(0, LEAF_TILE), random(-0.5, 1.3), { long: random(2.2, 4.6), thick: random(0.05, 0.13), size: random(0.5, 0.85), step: 0.24, grey: random(0.02, 0.8), forks: 2 });
-    }
-  });
-  const half = size / 2;
-  const far = layer(half, (put) => {
-    for (let i = 0; i < 155; i++) {
-      grow(put, random(0, LEAF_TILE), random(0, LEAF_TILE), random(0, 6.283), { long: random(0.5, 1.7), thick: 0.035, size: random(0.26, 0.46), step: 0.17, grey: random(0.02, 0.84), forks: 1 });
-    }
-  });
-
-  // The sun is a disc, not a point: the further the leaf, the softer its edge.
-  const soften = (src, width, radius) => {
-    const r = Math.max(1, Math.round((radius * width) / LEAF_TILE));
-    for (let pass = 0; pass < 2; pass++) {
-      for (const [step, line] of [[1, width], [width, 1]]) {
-        const out = new Float32Array(src.length);
-        for (let l = 0; l < width; l++) {
-          let sum = 0;
-          for (let i = -r; i <= r; i++) sum += src[l * line + ((i + width) % width) * step];
-          for (let i = 0; i < width; i++) {
-            out[l * line + i * step] = sum / (2 * r + 1);
-            sum += src[l * line + ((i + r + 1) % width) * step] - src[l * line + ((i - r + width) % width) * step];
-          }
-        }
-        src = out;
-      }
-    }
-    return src;
-  };
-  const sharp = soften(near, size, 0.045), soft = soften(far, half, 0.08);
-  const air = soften(Float32Array.from(far, (v, i) => Math.min(v, near[(Math.floor(i / half) * size + (i % half)) * 2])), half, 0.17);
-
+export async function prepareLeaves() {
+  const image = await prepare();
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  const image = ctx.createImageData(size, size), { data } = image;
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const i = y * size + x;
-    // The softer layers are drawn at half the size.
-    const x0 = x >> 1, y0 = y >> 1, x1 = (x0 + (x & 1)) % half, y1 = (y0 + (y & 1)) % half;
-    const between = (from) => (from[y0 * half + x0] + from[y0 * half + x1] + from[y1 * half + x0] + from[y1 * half + x1]) * 63.75;
-    data[i * 4] = sharp[i] * 255;
-    data[i * 4 + 1] = between(soft);
-    data[i * 4 + 2] = between(air);
-    data[i * 4 + 3] = 255;
-  }
-  ctx.putImageData(image, 0, 0);
-  return canvas;
-}
-
-export function prepareLeaves() {
-  if (lightUniforms.tLeaves.value) return;
-  const t = new THREE.Texture(leafPicture());
+  canvas.width = image.width;
+  canvas.height = image.height;
+  canvas.getContext('2d').putImageData(image, 0, 0);
+  const t = new THREE.Texture(canvas);
   t.wrapS = t.wrapT = 1000; // RepeatWrapping
   t.colorSpace = THREE.NoColorSpace;
   t.minFilter = THREE.LinearMipmapLinearFilter;
@@ -358,15 +237,24 @@ export const SUNLIGHT = /* glsl */ `
   // keeps a clear shape. None hang below the shelf, which keeps the sun off
   // what is underneath.
   vec3 beams(vec3 eye, vec3 ray, float reach, float floor_, float t) {
-    vec3 n = normalize(ray - uSun * dot(ray, uSun)), middle = vec3(0.0, floor_ + 1.5, 0.0);
-    vec2 sway = breeze(atWindow(eye + ray * dot(middle - eye, n) / dot(ray, n)), t, 1.0);
+    // Looking along a shaft, the projected normal vanishes and the sheet
+    // intersection can jump behind the eye. Ease towards a face-on sheet
+    // there, keeping the original projection outside the narrow cone.
+    vec3 side = ray - uSun * dot(ray, uSun);
+    float sin2 = dot(side, side);
+    float axial = 0.04 * (1.0 - smoothstep(0.0, 0.06, sin2));
+    vec3 projection = (side + axial * ray) / (sin2 + axial);
+    vec3 middle = vec3(0.0, floor_ + 1.5, 0.0);
+    float center = dot(middle - eye, projection);
+    vec2 sway = breeze(atWindow(eye + ray * center), t, 1.0);
     float sum = 0.0;
     for (int i = 0; i < 3; i++) {
-      float s = dot(middle + vec3(0.0, 0.0, 2.6 * float(i) - 3.4) - eye, n) / dot(ray, n);
+      float s = center + (2.6 * float(i) - 3.4) * projection.z;
+      if (s <= 0.0 || s >= reach) continue;
       vec3 p = eye + ray * s;
       vec2 q = atWindow(p);
       // Strongest near the window, gone by the time it has crossed the room.
-      float fade = smoothstep(-15.0, 5.0, dot(p - middle, uSun));
+      float fade = smoothstep(-15.0, 5.0, dot(p - middle, uSun)) * smoothstep(0.0, 0.9, s);
       // A beam comes through one gap in the tree and stays the same all along.
       float x = p.x - uSun.x * (p.y - floor_ - 3.0) / max(uSun.y, 0.35);
       // Some are brighter than their neighbours, and mist drifts through them.
@@ -476,15 +364,19 @@ export const DEVELOP = /* glsl */ `
 /* ---------- The scene as the sun sees it ---------- */
 
 const FLAT = 1024, SHARP = 2048;
+const RED = 1028; // three.js RedFormat, not exported by the small vendor bundle
 
 /** Keeps the shadow picture for a set of round-ish models. */
 export class ShadeMap {
-  constructor(size = FLAT) {
+  constructor(renderer) {
     const depth = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType);
     depth.compareFunction = 515; // LessEqualCompare: the sampler answers lit or not
     depth.minFilter = depth.magFilter = THREE.LinearFilter;
-    this.target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthTexture: depth });
-    this.size = size;
+    // The blocker search reads one distance, never a colour. Keep RGBA16F
+    // on devices that only support the half-float colour buffer extension.
+    const format = renderer.extensions.has('EXT_color_buffer_float') ? RED : undefined;
+    this.target = new THREE.WebGLRenderTarget(4, 4, { format, type: THREE.HalfFloatType, depthTexture: depth });
+    this.size = FLAT;
     this.uniforms = {
       tShade: { value: depth },
       tShadeFar: { value: this.target.texture },
@@ -496,7 +388,11 @@ export class ShadeMap {
     this.y = new THREE.Vector3();
   }
 
-  set sharp(sharp) { this.size = sharp ? SHARP : FLAT; }
+  set sharp(sharp) {
+    this.size = sharp ? SHARP : FLAT;
+    // A card off screen may not draw again for the rest of the visit.
+    if (!sharp && this.target.width > FLAT) this.target.setSize(FLAT, FLAT);
+  }
 
   /** Aim along the light at balls [x, y, z, radius], then draw `scene`. */
   render(renderer, scene, balls) {
