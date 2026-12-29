@@ -10,10 +10,11 @@ Each project is a small clay-like model on one of two wooden shelves. Drag one t
 | Little Wander | Mossy forest: the small purple triangle on a lantern-lit path, with a footbridge, a waterfall, a round door and a pond | [oscarqht/little-wander](https://github.com/oscarqht/little-wander) |
 | Voxelume | Voxelume's own Sakura Cottage schematic, rebuilt in clay blocks | [oscarqht/voxelume](https://github.com/oscarqht/voxelume) |
 | Captain Kopi: Revenge of the Sip | The Serious edition: Sirocco banks past the armoured warship Bardiche, above half a globe of the city planet Tessera, covered in ring cities and golden roads | [oscarqht/Revenge-of-the-Sip](https://github.com/oscarqht/Revenge-of-the-Sip) |
+| Battle of Enfeil | The Stone Burner mission: Okimora, a giant upright stone with six firing ports, floats inside its blue shield over a muddy beach while soldiers haul the Stone Burner towards it, past their landing craft and burning wreckage | [oscarqht/battle-of-enfeil](https://github.com/oscarqht/battle-of-enfeil) |
 
 ## Screenshots
 
-![Three dioramas on the upper shelf and Captain Kopi: Revenge of the Sip on the lower one, in morning light](assets/screenshots/shelf-morning.jpg)
+![Three dioramas on the upper shelf, and Captain Kopi: Revenge of the Sip and Battle of Enfeil on the lower one, in morning light](assets/screenshots/shelf-morning.jpg)
 
 | Sunset | Moonlight |
 | --- | --- |
@@ -23,9 +24,9 @@ Each project is a small clay-like model on one of two wooden shelves. Drag one t
 | --- | --- |
 | ![The Captain Kopi viewer in daylight, with ripples across Marina Bay](assets/screenshots/captain-kopi-viewer.jpg) | ![The Little Wander viewer under moonlight, with lanterns along the forest path](assets/screenshots/little-wander-viewer.jpg) |
 
-| Captain Kopi: Revenge of the Sip close-up |
-| --- |
-| ![The Revenge of the Sip viewer in daylight, with Sirocco banking past Bardiche above Tessera](assets/screenshots/revenge-of-the-sip-viewer.jpg) |
+| Captain Kopi: Revenge of the Sip close-up | Battle of Enfeil close-up |
+| --- | --- |
+| ![The Revenge of the Sip viewer in daylight, with Sirocco banking past Bardiche above Tessera](assets/screenshots/revenge-of-the-sip-viewer.jpg) | ![The Battle of Enfeil viewer in daylight, with Okimora inside its blue shield, the squad hauling the Stone Burner and a piece of wreckage on fire](assets/screenshots/battle-of-enfeil-viewer.jpg) |
 
 ### Phone layout
 
@@ -38,7 +39,8 @@ Each project is a small clay-like model on one of two wooden shelves. Drag one t
 - **Time of day:** the round button at the top right opens a slider that runs from dawn through noon and sunset to moonlight. The page remembers the choice. At night the lamps come up and the lettering turns light.
 - **Weather:** rain, a heavy storm or snow, chosen in the same panel, only change the light that comes through the window. Drops of all sizes, most of them tiny, slide down the glass at their own pace, each with a dark rim and a bright middle, storm water comes down in sheets with an occasional flash of lightning, and snowflakes drift past while snow lies on the window's bars. Their light and shadow fall on the wall, the wood and the models together with the window's own.
 - **Water:** one set of waves does everything. It bends the view of what is underneath, gathers the sunlight into moving lines on the bed, tints it with the distance travelled, throws ripples back onto nearby walls, and mirrors the scenery and the sunlit wall. Light that crosses a pool lands on the shelf tinted.
-- **Shelves:** a single camera looks at a whole shelf, and each model is drawn through its own window onto that view. Three models share the upper shelf; the fourth has the lower one to itself. `styles.css` holds the camera and each model's place; it draws the wood, and `js/stage.js` and `js/room.js` read the same numbers to place the models and the light. Phones give each model its own short shelf.
+- **Shield and fire:** also drawn live. The shield is a clear blue shell that gets denser towards its outline, and the flames and smoke are flat pictures made of moving noise that always face the viewer.
+- **Shelves:** a single camera looks at a whole shelf, and each model is drawn through its own window onto that view. Three models share the upper shelf, and two the lower one. `styles.css` holds the camera and each model's place; it draws the wood, and `js/stage.js` and `js/room.js` read the same numbers to place the models and the light. Phones give each model its own short shelf.
 - **Scrolling:** the shelves keep their size and the page scrolls when they don't fit. The light is drawn onto the page itself, so windows, leaves and shadows stay on the wall and the wood. Between two shelves the pattern on the wall runs on without a seam.
 - **Jelly:** every material shares one vertex shader that leans, twists, squashes and dents the model.
 - **Keyboard:** Tab to a diorama, use ←/→ to turn it, and Enter to open it. In the larger view, ↑/↓ tilt it and Esc returns to the page.
@@ -52,12 +54,12 @@ index.html                    Page markup and the enlarged viewer dialog
 styles.css                    All styling
 js/main.js                    Loads each world when it nears the screen and runs the viewer
 js/stage.js                   Rendering passes, framing, drag controls and jelly motion
-js/materials.js               Shaders: clay, water, waterfall, glows
+js/materials.js               Shaders: clay, water, waterfall, shield, glows, fire
 js/daylight.js                The hours: where the sun and moon stand and the colour of their light
 js/sunlight.js                Shared light: window, leaves, beams, shadows and waves
 js/room.js                    Light and shadow on the wall and the shelf
 js/time-panel.js              The time of day button and panel
-js/worlds.js                  Live details of each world: ripples, waterfall, glows, petals
+js/worlds.js                  Live details of each world: ripples, waterfall, glows, petals, shield, fire
 js/world-data.js              Positions exported from Blender (generated)
 js/vendor/                    The parts of three.js r188 listed in three-entry.js
 assets/worlds/                Per world: model (.glb), paint (2K and 4K), room light, lamps, water light, still shadow
@@ -95,7 +97,7 @@ python tools/pack.py bakes                                             # writes 
 1. Add `tools/blender/<name>.py` with a `build()` that returns a `World`. Keep the base inside x and y from −2 to 2, about 4 tall at most. Water usually goes in the front right corner; set `w.water` to `None` to do without. For a round base, add `round: true` in `js/worlds.js`.
 2. Set `w.detail` above 1 around small shapes that need a sharper texture, and below 1 for large plain ones.
 3. Bake and pack it, then describe its live details in `js/worlds.js`.
-4. Copy one `<li class="world">` block in `index.html`, then give the new model its `--x` and `--z` in `styles.css`. A model on the lower shelf also needs its own grid column there, and only the first model on a shelf draws the board. Raise `MOST` in `js/room.js` to the number of models, and add the name to the lists in `tools/pack.py`. For the stills, run `window.__tinyWorlds[i].stage.capture()` in the browser console, once at phone width and once at desktop width, and save the results as `<name>.webp` and `<name>-shelf.webp` in `assets/dioramas/`.
+4. Copy one `<li class="world">` block in `index.html`, then give the new model its `--x` and `--z` in `styles.css`. The models on a shelf split its six grid columns between them, and only the first one draws the board. Raise `MOST` in `js/room.js` to the number of models, and add the name to the lists in `tools/pack.py`. For the stills, run `window.__tinyWorlds[i].stage.capture()` in the browser console, once at phone width and once at desktop width, and save the results as `<name>.webp` and `<name>-shelf.webp` in `assets/dioramas/`.
 
 The captain and the Merlion are the game's own models. To copy them again after they change in [captain-kopi](https://github.com/oscarqht/captain-kopi), run `npm install` in that checkout, then:
 
@@ -107,6 +109,12 @@ Sirocco and Bardiche come from [Revenge-of-the-Sip](https://github.com/oscarqht/
 
 ```sh
 node tools/blender/revenge-of-the-sip-models.mjs ../Revenge-of-the-Sip    # writes revenge-of-the-sip-models.json.gz
+```
+
+Everything on the beach but the ground comes from [battle-of-enfeil](https://github.com/oscarqht/battle-of-enfeil). Its script needs Node.js 22.18 or later but no `npm install`, and poses the soldiers with the game's own animation code:
+
+```sh
+node tools/blender/battle-of-enfeil-models.mjs ../battle-of-enfeil    # writes battle-of-enfeil-models.json.gz
 ```
 
 ## Updating three.js

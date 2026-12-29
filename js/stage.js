@@ -3,7 +3,7 @@
 // springy jelly body.
 
 import {
-  CAUSTIC_SIZE, THREE, castMaterial, causticMaterial, clayMaterial, fallGeometry, fallMaterial, nearestMaterial, sharedUniforms, spriteCloud, waterGeometry, waterMaterial,
+  CAUSTIC_SIZE, THREE, castMaterial, causticMaterial, clayMaterial, fallGeometry, fallMaterial, nearestMaterial, sharedUniforms, shieldGeometry, shieldMaterial, spriteCloud, waterGeometry, waterMaterial,
 } from './materials.js';
 import { light as daylight } from './daylight.js';
 import { ShadeMap, prepareLeaves } from './sunlight.js';
@@ -246,6 +246,12 @@ export class DioramaStage {
       const fall = new THREE.Mesh(geo, fallMaterial(shared, run, world.fall.round));
       fall.renderOrder = 2;
       this.liveSpin.add(fall);
+    }
+    if (world.shield) {
+      const shield = new THREE.Mesh(shieldGeometry(world.shield), shieldMaterial(shared, world.shield));
+      shield.frustumCulled = false;
+      shield.renderOrder = 2;
+      this.liveSpin.add(shield);
     }
     for (const [mode, items] of Object.entries(world.sprites ?? {})) {
       const cloud = spriteCloud(shared, items, { mode });

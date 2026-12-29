@@ -545,9 +545,75 @@ export function fallMaterial(shared, length, round = false) {
   });
 }
 
-/* ---------- Lamp glows, drifting specks ---------- */
+/* ---------- A shield of light ---------- */
 
-// Camera-facing quads: lamp halos, engine jets, fireflies, petals or chimney smoke.
+// An upright, olive-shaped shell: `wide` and `tall` are half its size, and
+// `taper` says how softly its ends come to a point.
+export function shieldGeometry({ at: [x, y, z], wide, tall, taper }) {
+  const across = 72, up = 56, pos = [], nor = [], idx = [];
+  for (let j = 0; j <= up; j++) {
+    const h = -Math.cos((j / up) * Math.PI), q = Math.max(1 - h * h, 1e-6), r = wide * q ** taper;
+    const rise = (2 * taper * h * wide * q ** (taper - 1)) / tall; // how far the wall leans in here
+    for (let i = 0; i <= across; i++) {
+      const a = (i / across) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), l = Math.hypot(1, rise);
+      pos.push(x + c * r, y + h * tall, z + s * r);
+      nor.push(c / l, rise / l, s / l);
+      if (j < up && i < across) {
+        const k = j * (across + 1) + i;
+        idx.push(k, k + across + 1, k + 1, k + 1, k + across + 1, k + across + 2);
+      }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2));
+  geo.setIndex(idx);
+  return geo;
+}
+
+// Thin blue glass that glows by itself: clear in the middle, denser towards its
+// outline, with slow threads of light running through it.
+export function shieldMaterial(shared, { ground }) {
+  const material = new THREE.ShaderMaterial({
+    uniforms: { ...shared, uGround: { value: ground } },
+    vertexShader: LIVE_VERTEX,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uSun, uKeyLight;
+      uniform float uTime, uLamps, uGround;
+      varying vec3 vN, vW, vL, vLN;
+      ${NOISE}
+      float threads(vec2 p) {
+        float n = 0.65 * vnoise(p + 0.8 * vnoise(p * 0.7 + uTime * 0.05)) + 0.35 * vnoise(p * 2.3 - uTime * 0.07);
+        return pow(1.0 - abs(n * 2.0 - 1.0), 9.0);
+      }
+      void main() {
+        vec3 view = normalize(cameraPosition - vW), n = normalize(vN);
+        if (dot(n, view) < 0.0) n = -n;
+        float rim = pow(1.0 - clamp(dot(n, view), 0.0, 1.0), 2.4);
+        float side = smoothstep(0.3, 0.7, abs(vLN.x) / max(length(vLN.xz), 1e-3));
+        float thread = mix(threads(vL.xy * vec2(3.4, 2.2) + vec2(0.0, uTime * 0.04)), threads(vL.zy * vec2(3.4, 2.2) + vec2(7.0, uTime * 0.04)), side);
+        float foot = exp(-max(vL.y - uGround, 0.0) * 9.0);
+        float a = clamp(0.15 + 0.55 * rim + thread * (0.14 + 0.3 * rim) + 0.14 * foot, 0.0, 0.85);
+        vec3 c = mix(vec3(0.16, 0.42, 0.96), vec3(0.60, 0.85, 1.0), clamp(0.75 * thread + 0.55 * rim, 0.0, 1.0));
+        c *= 0.76 + 0.2 * uLamps;
+        float shine = pow(max(dot(n, normalize(view + uSun)), 0.0), 90.0) * 0.4 * min(uKeyLight.g, 1.0);
+        gl_FragColor = vec4(c * a + shine, a);
+      }
+    `,
+    transparent: true,
+    premultipliedAlpha: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  material.forceSinglePass = false; // the far wall first, then the near one
+  return material;
+}
+
+/* ---------- Lamp glows, drifting specks, fire ---------- */
+
+// Camera-facing quads: lamp halos, engine jets, fireflies, petals, chimney smoke,
+// or flames and the dark smoke above them.
 export function spriteCloud(shared, items, { mode, pixel = 1 }) {
   const quad = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
   const pos = [], corner = [], info = [], idx = [];
@@ -571,6 +637,8 @@ export function spriteCloud(shared, items, { mode, pixel = 1 }) {
     fly: 'p += 0.28 * vec3(sin(uTime * 0.5 + s * 17.0), 0.7 * sin(uTime * 0.7 + s * 31.0), cos(uTime * 0.43 + s * 23.0)); fade = 0.35 + 0.65 * smoothstep(-0.3, 0.8, sin(uTime * 1.3 + s * 40.0));',
     fall: 'float f = fract(uTime * 0.045 + s); p += vec3(0.5 * sin(f * 9.0 + s * 20.0), -f * (p.y - 1.25), 0.4 * cos(f * 7.0 + s * 9.0)); fade = smoothstep(0.0, 0.06, f) * smoothstep(1.0, 0.94, f); a = uTime * (0.6 + s) + s * 9.0;',
     smoke: 'float f = fract(uTime * 0.07 + s); p += vec3(0.25 * f + 0.05 * sin(f * 8.0 + s * 9.0), f * 0.95, 0.0); size *= 0.45 + 1.5 * f; fade = smoothstep(0.0, 0.12, f) * (1.0 - f);',
+    fire: 'size *= 1.0 + 0.07 * sin(uTime * 7.0 + s * 40.0) + 0.05 * sin(uTime * 11.3 + s * 23.0); p.y += size * 1.5;',
+    soot: 'float f = fract(uTime * 0.075 + s); p += vec3(0.62 * f * f + 0.07 * sin(f * 7.0 + s * 9.0), f * 1.7, -0.34 * f * f + 0.05 * cos(f * 6.0 + s * 17.0)); size *= 0.55 + 1.75 * f; fade = smoothstep(0.0, 0.1, f) * pow(1.0 - f, 0.8); a = s * 40.0 + uTime * 0.12;',
   };
   const looks = {
     glow: 'float a = exp(-r * r * 4.2) * 0.5 * smoothstep(1.0, 0.6, r); a *= 0.3 + 0.8 * uLamps; gl_FragColor = vec4(vec3(1.0, 0.68, 0.27) * a, a * 0.12);',
@@ -578,6 +646,9 @@ export function spriteCloud(shared, items, { mode, pixel = 1 }) {
     fly: 'float a = (smoothstep(0.24, 0.12, r) + 0.45 * exp(-r * r * 7.0) * smoothstep(1.0, 0.6, r)) * vFade * min(0.2 + 0.75 * uLamps, 1.0); gl_FragColor = vec4(vec3(1.0, 0.88, 0.45) * a, a * 0.75);',
     fall: 'float a = smoothstep(1.0, 0.8, length(vC * vec2(1.0, 1.9))) * vFade; gl_FragColor = vec4(mix(uTint, uTint * 1.15, vC.x * 0.5 + 0.5) * air * a, a);',
     smoke: 'float a = smoothstep(1.0, 0.2, r) * 0.42 * vFade; gl_FragColor = vec4(vec3(1.0, 0.965, 0.9) * air * a, a);',
+    // A tongue of flame, licked into shape by noise that runs upwards.
+    fire: 'float y = vC.y * 0.5 + 0.5, n = vnoise(vec2(vC.x * 1.6 + vSeed * 31.0, y * 2.6 - uTime * 2.3 + vSeed * 9.0)), m = vnoise(vec2(vC.x * 5.0 + vSeed * 11.0, y * 7.0 - uTime * 3.9)); float wide = 0.72 * pow(max(1.0 - y, 0.0), 0.85) * smoothstep(-0.1, 0.16, y); float deep = wide - abs(vC.x + (n - 0.5) * 1.5 * y) + (m - 0.5) * 0.5 * y; float heat = clamp(deep * 1.9 * (1.15 - y) + 0.12 * (n - 0.5), 0.0, 1.0); vec3 c = mix(vec3(0.80, 0.13, 0.04), vec3(1.0, 0.46, 0.07), smoothstep(0.04, 0.38, heat)); c = mix(c, vec3(1.0, 0.86, 0.42), smoothstep(0.48, 0.92, heat)); float a = smoothstep(0.0, 0.09, deep) * 0.96; gl_FragColor = vec4(c * a, a * 0.95);',
+    soot: 'float n = vnoise(vC * 2.1 + vSeed * 40.0) * 0.65 + vnoise(vC * 4.7 + vSeed * 17.0 + uTime * 0.2) * 0.35; float a = smoothstep(1.0, 0.15, r + (n - 0.5) * 0.9) * smoothstep(1.0, 0.8, r) * 0.9 * vFade; gl_FragColor = vec4(mix(vec3(0.14, 0.12, 0.13), vec3(0.42, 0.37, 0.36), n) * (0.35 + 0.65 * air) * a, a);',
   };
   const material = new THREE.ShaderMaterial({
     uniforms: { ...shared, uTint: { value: new THREE.Vector3(0.96, 0.72, 0.2) } },
@@ -585,7 +656,7 @@ export function spriteCloud(shared, items, { mode, pixel = 1 }) {
       attribute vec2 corner, info;
       uniform float uTime;
       varying vec2 vC;
-      varying float vFade;
+      varying float vFade, vSeed;
       ${JELLY}
       void main() {
         vC = corner;
@@ -593,14 +664,15 @@ export function spriteCloud(shared, items, { mode, pixel = 1 }) {
         vec3 p = position;
         ${moves[mode]}
         vFade = fade;
+        vSeed = s;
         vec4 mv = viewMatrix * vec4(jelly((modelMatrix * vec4(p, 1.0)).xyz), 1.0);
         vec2 q = mat2(cos(a), -sin(a), sin(a), cos(a)) * corner * size;
-        mv.xy += q;
+        mv.xy += q${mode === 'fire' ? ' * vec2(1.0, 1.75)' : ''};
         ${mode === 'glow' || mode === 'jet' ? 'mv.z += 0.12;' : ''}
         gl_Position = projectionMatrix * mv;
       }
     `,
-    fragmentShader: `uniform vec3 uTint, uRoom, uKeyLight; uniform float uLamps; varying vec2 vC; varying float vFade; void main() { float r = length(vC); vec3 air = pow((uRoom * 1.25 + uKeyLight * 0.28) / 1.15, vec3(0.4545)); ${looks[mode]} }`,
+    fragmentShader: `uniform vec3 uTint, uRoom, uKeyLight; uniform float uLamps, uTime; varying vec2 vC; varying float vFade, vSeed; ${NOISE} void main() { float r = length(vC); vec3 air = pow((uRoom * 1.25 + uKeyLight * 0.28) / 1.15, vec3(0.4545)); ${looks[mode]} }`,
     transparent: true,
     premultipliedAlpha: true,
     depthWrite: false,
