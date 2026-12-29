@@ -4,3 +4,6 @@
 .alpha-bro/outputs/
 __pycache__/
 tools/blender/lib/
+.worktrees
+.alpha-bro
+.raft
