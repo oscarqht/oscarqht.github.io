@@ -10,6 +10,22 @@ Each project is a small clay-like model, and all three stand together on one woo
 | Little Wander | Mossy forest: the small purple triangle on a lantern-lit path, with a footbridge, a waterfall, a round door and a pond | [oscarqht/little-wander](https://github.com/oscarqht/little-wander) |
 | Voxelume | Voxelume's own Sakura Cottage schematic, rebuilt in clay blocks | [oscarqht/voxelume](https://github.com/oscarqht/voxelume) |
 
+## Screenshots
+
+![All three dioramas on the shared shelf in morning light](assets/screenshots/shelf-morning.jpg)
+
+| Sunset | Moonlight |
+| --- | --- |
+| ![The shelf in warm sunset light](assets/screenshots/shelf-sunset.jpg) | ![The shelf under moonlight with miniature lamps glowing](assets/screenshots/shelf-moonlight.jpg) |
+
+| Captain Kopi close-up | Little Wander close-up |
+| --- | --- |
+| ![The Captain Kopi viewer in daylight, with ripples across Marina Bay](assets/screenshots/captain-kopi-viewer.jpg) | ![The Little Wander viewer under moonlight, with lanterns along the forest path](assets/screenshots/little-wander-viewer.jpg) |
+
+### Phone layout
+
+<img src="assets/screenshots/shelf-phone.jpg" width="390" alt="The dioramas stacked vertically on a phone, with the time-of-day controls open">
+
 ## How it works
 
 - **Models:** each world is modelled by a Python script in Blender. Cycles bakes three textures: the painted colours, the soft light that reaches each spot from the whole room, and the glow of the lamps.
