@@ -16,7 +16,7 @@ export function setupWeatherSound(toggle) {
   }
 
   async function sync() {
-    const weather = toggle.checked && !document.hidden ? light.weather : null;
+    const weather = toggle.checked && !document.hidden && light.weather !== 'clear' ? light.weather : null;
     if (!context || requested === weather) return;
     requested = weather;
     if (!weather) return fadeOut();
