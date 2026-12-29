@@ -151,6 +151,8 @@ async function model(url) {
     geometry.setAttribute('normal', new THREE.Float32BufferAttribute(fine.nor, 3));
     geometry.setAttribute('uv', new THREE.Float32BufferAttribute(fine.tex, 2));
     geometry.setIndex(fine.index);
+    // The same shape before it was split, plenty for the shadow it throws.
+    geometry.userData.coarse = new THREE.BufferGeometry().setAttribute('position', geometry.attributes.position).setIndex(Array.from(source.index.array));
     let name = node.name;
     for (let up = node; up && !data[name]; up = up.parent) if (/^(static|plane|prop|boat|pads)/.test(up.name)) { name = up.name; break; }
     parts[name.match(/^(static|plane|prop|boat|pads)/)?.[1] ?? name] = geometry;
@@ -160,9 +162,9 @@ async function model(url) {
 
 export async function loadWorld(slug) {
   const file = (name) => new URL(`${slug}${name}`, BASE).href;
-  const [parts, light, shadow, surface] = await Promise.all([model(file('.glb')), picture(file('-light.webp')), picture(file('-shadow.webp')), picture(file('-surface.webp'))]);
-  return { parts, light, shadow, surface };
+  const [parts, paint, sky, lamps, surface] = await Promise.all([model(file('.glb')), ...['paint', 'sky', 'lamps', 'surface'].map((name) => picture(file(`-${name}.webp`)))]);
+  return { parts, paint, sky, lamps, surface };
 }
 
-/** The sharper texture used by the enlarged view. */
-export const loadSharpLight = (slug) => picture(new URL(`${slug}-light-4k.webp`, BASE).href);
+/** The sharper paint used by the enlarged view. */
+export const loadSharpPaint = (slug) => picture(new URL(`${slug}-paint-4k.webp`, BASE).href);

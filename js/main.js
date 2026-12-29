@@ -2,13 +2,16 @@
 // enlarged viewer. Without WebGL (or JavaScript) the stills stay in place.
 
 import { DioramaStage, shelfSpot, supportsWebGL, reducedMotion } from './stage.js';
-import { WORLDS, loadWorld, loadSharpLight } from './worlds.js';
+import { WORLDS, loadWorld, loadSharpPaint } from './worlds.js';
+import { Room } from './room.js';
+import { TimePanel } from './time-panel.js';
 
 const worlds = [];
 const viewer = document.querySelector('.viewer');
 const viewerStage = viewer?.querySelector('.viewer__stage');
 let current = -1;
 let animating = false;
+let shelfLight, viewerLight, timePanel;
 
 function boot() {
   if (!supportsWebGL() || !viewer) return;
@@ -41,15 +44,22 @@ function boot() {
   // Handy for poking at the dioramas from the browser console.
   window.__tinyWorlds = worlds;
 
+  timePanel = new TimePanel(document.body);
+  shelfLight = lightUp({ parent: worlds[0].host, worlds });
+  if (shelfLight) {
+    document.documentElement.classList.add('has-light');
+    shelfLight.canvas.addEventListener('webglcontextlost', () => document.documentElement.classList.remove('has-light'));
+  }
+
   viewer.querySelector('[data-viewer-close]').addEventListener('click', () => closeViewer());
   viewer.querySelector('[data-viewer-prev]').addEventListener('click', () => step(-1));
   viewer.querySelector('[data-viewer-next]').addEventListener('click', () => step(1));
   viewer.addEventListener('cancel', (event) => {
     event.preventDefault();
-    closeViewer();
+    if (!timePanel.close()) closeViewer();
   });
   viewer.addEventListener('keydown', (event) => {
-    if (current < 0) return;
+    if (current < 0 || timePanel.root.contains(event.target)) return;
     const keys = { ArrowLeft: [-0.35, 0], ArrowRight: [0.35, 0], ArrowUp: [0, -0.12], ArrowDown: [0, 0.12] };
     const move = keys[event.key];
     if (move) {
@@ -57,6 +67,16 @@ function boot() {
       worlds[current].stage.nudge(...move);
     }
   });
+}
+
+/** The light on the wall and the wood. The models get by without it. */
+function lightUp(options) {
+  try {
+    return new Room(options);
+  } catch (error) {
+    console.error('Could not light the room', error);
+    return null;
+  }
 }
 
 /** Load a world the first time it comes near the screen. */
@@ -113,7 +133,7 @@ function sharpen(world) {
   const pixels = Math.min(window.innerWidth, window.innerHeight) * Math.min(window.devicePixelRatio || 1, 2);
   if (world.sharp || pixels < 1000 || navigator.connection?.saveData) return;
   world.sharp = true;
-  loadSharpLight(world.slug).then((image) => world.stage.setLight(image), () => { world.sharp = false; });
+  loadSharpPaint(world.slug).then((image) => world.stage.setPaint(image), () => { world.sharp = false; });
 }
 
 function fillViewer(world) {
@@ -128,7 +148,7 @@ function fillViewer(world) {
 function putOnShelf(world) {
   world.el.classList.remove('is-away');
   world.host.append(world.stage.canvas);
-  world.stage.attach(world.host, 'card', worlds[world.index - 1]?.host);
+  world.stage.attach(world.host, 'card', [worlds[world.index - 1]?.host, worlds[world.index + 1]?.host]);
 }
 
 function putInViewer(world) {
@@ -166,7 +186,14 @@ async function openViewer(index) {
   document.documentElement.classList.add('viewer-open');
   viewer.showModal();
   viewer.classList.add('is-open');
+  viewer.append(timePanel.root);
   putInViewer(world);
+  viewerLight ??= lightUp({ parent: viewer.querySelector('.viewer__backdrop'), worlds, viewer: true });
+  viewerLight?.setSuspended(false);
+  viewerLight?.draw();
+  // The shelf stays lit behind, without the model that has just left it.
+  shelfLight?.draw();
+  shelfLight?.setSuspended(true);
   world.stage.poke(1.4);
   sharpen(world);
   await flip(world);
@@ -177,13 +204,21 @@ async function closeViewer() {
   if (animating || current < 0) return;
   animating = true;
   const world = worlds[current];
+  timePanel.close();
+  // The hour may have changed since the shelf was last drawn.
+  for (const other of worlds) if (other !== world && other.onScreen) other.stage?.draw();
+  shelfLight?.draw();
   viewer.classList.remove('is-open');
   world.el.classList.remove('is-away');
   const animation = await flip(world, { reverse: true, duration: 360 });
   viewer.close();
   document.documentElement.classList.remove('viewer-open');
+  document.body.append(timePanel.root);
   putOnShelf(world);
   world.stage.draw();
+  viewerLight?.setSuspended(true);
+  shelfLight?.setSuspended(false);
+  shelfLight?.draw();
   animation?.cancel?.();
   worlds.forEach((w) => {
     w.stage?.setSuspended(false);

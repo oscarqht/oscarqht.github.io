@@ -1,8 +1,10 @@
-// Shaders for the dioramas. The clay is lit in Blender and baked into one
-// texture per world; these add what has to be live: the jelly wobble, a soft
-// sheen, and clear water that bends, tints and mirrors what is around it.
+// Shaders for the dioramas. Blender bakes the paint, the soft light of the room
+// and the glow of the lamps; these add what has to be live: sun and moon with
+// their shadows, the jelly wobble, a soft sheen, and clear water that bends,
+// tints, focuses and mirrors the light around it.
 
 import * as THREE from './vendor/three.bundle.min.js';
+import { DEVELOP, SHADE, SUNLIGHT, WALL_Z, WAVES, lightUniforms } from './sunlight.js';
 
 export { THREE };
 
@@ -34,18 +36,34 @@ const NOISE = /* glsl */ `
     f = f * f * (3.0 - 2.0 * f);
     return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
   }
-  // Moving web of light, as on the floor of a shallow pool.
-  float web(vec2 p, float t) {
-    vec2 q = p + 0.35 * vec2(vnoise(p * 1.7 + t * 0.35), vnoise(p * 1.7 - t * 0.3 + 7.0));
-    float a = abs(vnoise(q * 4.0 + t * 0.25) - 0.5), b = abs(vnoise(q * 4.6 - t * 0.2 + 3.0) - 0.5);
-    return pow(1.0 - clamp((a + b) * 2.1, 0.0, 1.0), 5.0);
+`;
+
+// Sunlight in the pool. It bends on the way in, so what lies on the bed is lit
+// from a little further along the surface, and the waves gather it into bright
+// lines (drawn by causticMaterial). uPool is the pool seen from above, in the
+// model's own directions; uDepths is the height of its bed and its surface.
+const POOL = /* glsl */ `
+  uniform sampler2D tCaustics;
+  uniform vec4 uPool; // x0, x1, z0, z1
+  uniform vec2 uDepths, uYaw;
+  uniform vec3 uAt; // where the model stands on the shelf
+  const vec3 SOAK = vec3(1.15, 0.34, 0.18); // what a unit of water takes out of sunlight
+  vec3 toModel(vec3 w) { return vec3(w.x * uYaw.x - w.z * uYaw.y, w.y, w.x * uYaw.y + w.z * uYaw.x); }
+  vec3 caustics(vec2 p, float deep) {
+    vec2 size = uPool.yw - uPool.xz + 0.24, uv = (p - uPool.xz + 0.12) / size;
+    float k = clamp(deep / (uDepths.y - uDepths.x), 0.0, 1.0);
+    // Colours bend by slightly different amounts.
+    vec2 split = toModel(uSun).xz * 0.012 * k / size;
+    vec3 c = vec3(texture2D(tCaustics, uv - split).r, texture2D(tCaustics, uv).r, texture2D(tCaustics, uv + split).r);
+    return mix(vec3(1.0), c, k * 0.85);
   }
 `;
 
-const BAKED_VERTEX = /* glsl */ `
+const CLAY_VERTEX = /* glsl */ `
   varying vec2 vUv;
-  varying vec3 vN, vW, vL;
+  varying vec3 vN, vW, vP, vL; // normal, where it is drawn, where it stands, in the model
   uniform float uMirror; // water level for the reflection pass, or -1
+  invariant gl_Position;
   ${JELLY}
   void main() {
     vUv = uv;
@@ -53,77 +71,136 @@ const BAKED_VERTEX = /* glsl */ `
     vec4 w = modelMatrix * vec4(position, 1.0);
     vN = normalize(mat3(modelMatrix) * normal);
     w.xyz = jelly(w.xyz);
-    if (uMirror > 0.0) w.y = 2.0 * uMirror - w.y;
+    vP = w.xyz;
+    if (uMirror > 0.0) w.y = 2.0 * uMirror * (1.0 - uJelly.y) - w.y;
     vW = w.xyz;
     gl_Position = projectionMatrix * viewMatrix * w;
   }
 `;
 
-const BAKED_FRAGMENT = /* glsl */ `
-  uniform sampler2D map;
-  uniform vec3 uKey;
-  uniform vec4 uPool;   // x0, x1, z0, z1
-  uniform vec2 uDepths; // bed, surface
-  uniform float uMirror, uTime;
-  uniform vec4 uBeside; // the model next to this one: x, z, radius, height
-  uniform vec3 uSun;    // where the light in the room comes from
+const CLAY_FRAGMENT = /* glsl */ `
+  uniform sampler2D tPaint, tSky, tLamps;
+  uniform float uMirror, uTime, uScreen; // uScreen: 1 on screen, 0 for the water to use
+  uniform vec4 uBeside; // the model between this one and the light: x, z, radius, height
   varying vec2 vUv;
-  varying vec3 vN, vW, vL;
-  ${NOISE}
+  varying vec3 vN, vW, vP, vL;
+  ${SUNLIGHT}
+  ${SHADE}
+  ${POOL}
+  ${DEVELOP}
+  float hash3(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+  float lumps(vec3 p) {
+    vec3 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    vec2 e = vec2(0.0, 1.0);
+    return mix(
+      mix(mix(hash3(i), hash3(i + e.yxx), f.x), mix(hash3(i + e.xyx), hash3(i + e.yyx), f.x), f.y),
+      mix(mix(hash3(i + e.xxy), hash3(i + e.yxy), f.x), mix(hash3(i + e.xyy), hash3(i + e.yyy), f.x), f.y), f.z);
+  }
+  // Finger marks in the clay, for the light to catch on up close.
+  vec3 handmade(vec3 n) {
+    vec3 px = dFdx(vP), py = dFdy(vP);
+    float h = 0.012 * (lumps(vL * 14.0) + 0.5 * lumps(vL * 29.0)) * (1.0 - smoothstep(0.008, 0.024, max(length(px), length(py))));
+    vec3 a = cross(py, n), b = cross(n, px);
+    float d = dot(px, a);
+    return normalize(abs(d) * n - sign(d) * (dFdx(h) * a + dFdy(h) * b) + n * 1e-12);
+  }
   void main() {
     if (uMirror > 0.0 && vL.y < uMirror - 0.02) discard;
-    vec3 c = texture2D(map, vUv).rgb;
-    vec3 n = normalize(vN);
-    vec3 v = normalize(cameraPosition - vW);
-    float lum = dot(c, vec3(0.3, 0.59, 0.11));
-    // Soft vinyl sheen: a broad highlight and a faint rim, strongest on lit clay.
-    float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
-    float hi = pow(clamp(dot(n, normalize(uKey + v)), 0.0, 1.0), 22.0);
-    c += c * rim * 0.28 + vec3(1.0, 0.9, 0.74) * lum * hi * 0.16;
-    // The next model along the shelf throws a soft shadow onto this one.
+    vec3 paint = texture2D(tPaint, vUv).rgb;
+    vec3 room = uRoom * texture2D(tSky, vUv).rgb * 1.4;
+    vec3 lamps = texture2D(tLamps, vUv).rgb * 2.0 * uLamps;
+    bool mirrored = uMirror > 0.0;
+    vec3 n = mirrored ? normalize(vN) : handmade(normalize(vN));
+    vec3 v = cameraPosition - vW;
+    float reach = length(v);
+    v /= reach;
+    // In the mirror the eye looks up from below the water.
+    if (mirrored) v.y = -v.y;
+
+    // Under water, follow the light back to where it came in.
+    vec3 from = vP, to = uSun, through = vec3(1.0), side = n;
+    float deep = uDepths.y - vL.y;
+    bool wet = deep > 0.0 && vL.x > uPool.x && vL.x < uPool.y && vL.z > uPool.z && vL.z < uPool.w;
+    if (wet) {
+      vec3 r = refract(-uSun, vec3(0.0, 1.0, 0.0), 0.752);
+      float path = deep / -r.y;
+      from -= r * path;
+      to = -r;
+      side = vec3(0.0, 1.0, 0.0);
+      through = caustics(vL.xz - toModel(r).xz * path, deep) * exp(-path * SOAK);
+      vec3 dim = exp(-deep * SOAK * 0.8);
+      room *= dim;
+      lamps *= dim;
+    }
+    vec3 sun = clamp(dot(n, to), 0.0, 1.0) * sunlight(from + uAt, uTime) * (mirrored ? quickShade(from + side * 0.03) : shade(from, side)) * through;
+    // The next model along the shelf keeps some of the light off this one.
     if (uBeside.z > 0.0) {
       float flatSun = length(uSun.xz);
-      vec2 l = uSun.xz / flatSun, q = uBeside.xy - vW.xz;
-      float aside = abs(q.x * l.y - q.y * l.x);
-      float over = vL.y + max(dot(q, l) - uBeside.z, 0.0) * uSun.y / flatSun;
-      float shade = (1.0 - smoothstep(uBeside.z * 0.5, uBeside.z * 1.1, aside)) * (1.0 - smoothstep(0.3, uBeside.w, over));
-      c *= mix(vec3(1.0), vec3(0.64, 0.57, 0.60), shade * smoothstep(-0.3, 0.5, dot(n, uSun)));
+      vec2 l = uSun.xz / flatSun, q = uBeside.xy - vP.xz;
+      float aside = abs(q.x * l.y - q.y * l.x), ahead = dot(q, l);
+      float over = vP.y + max(ahead - uBeside.z, 0.0) * uSun.y / flatSun;
+      sun *= 1.0 - 0.85 * step(0.0, ahead) * (1.0 - smoothstep(uBeside.z * 0.5, uBeside.z * 1.1, aside)) * (1.0 - smoothstep(0.3, uBeside.w, over));
     }
-    // Light playing over whatever stands in the water.
-    if (vL.y < uDepths.y && vL.x > uPool.x && vL.x < uPool.y && vL.z > uPool.z && vL.z < uPool.w) {
-      float deep = smoothstep(uDepths.y, uDepths.y - 0.5, vL.y);
-      c *= mix(vec3(1.0), vec3(0.55, 0.82, 0.92), 0.35 + 0.65 * deep);
-      c *= 0.94 + 0.6 * web(vL.xz * 1.35 + vL.y * 0.4, uTime) * smoothstep(uDepths.y, uDepths.y - 0.12, vL.y);
-    }
+    // Light thrown back up by the water dances over whatever stands beside it.
+    vec3 up = vec3(-uSun.x, uSun.y, -uSun.z);
+    float rise = max(-deep, 0.0) / max(up.y, 0.1);
+    vec2 e = vL.xz - toModel(up).xz * rise;
+    vec2 inside = smoothstep(uPool.xz - 0.05, uPool.xz + 0.1, e) * (1.0 - smoothstep(uPool.yw - 0.1, uPool.yw + 0.05, e));
+    float web = max(texture2D(tCaustics, (e - uPool.xz + 0.12) / (uPool.yw - uPool.xz + 0.24)).r - 0.45, 0.0);
+    sun += 0.3 * step(deep, 0.0) * inside.x * inside.y * web * exp(-rise * 0.9) * clamp(0.25 + dot(n, -up), 0.0, 1.0) * softSunlight(atWindow(vP - up * rise + uAt), vP.x + uAt.x, vec2(0.0), 0.2);
+
+    vec3 c = paint * (room + uKeyLight * sun);
+    // Soft vinyl sheen: a broad highlight and a faint rim, strongest on lit clay.
+    float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
+    c += c * rim * 0.28 + uKeyLight * sun * pow(clamp(dot(n, normalize(uSun + v)), 0.0, 1.0), 22.0) * 0.07;
+    c += lamps;
+    if (uScreen > 0.5) c = develop(c + beams(cameraPosition + uAt, -v, reach, uAt.y, uTime) * 0.42);
     gl_FragColor = vec4(c, 1.0);
-    #include <colorspace_fragment>
   }
 `;
 
 export function sharedUniforms() {
   return {
+    ...lightUniforms,
     uJelly: { value: new THREE.Vector4() },
     uPoke: { value: new THREE.Vector4() },
     uPokeDir: { value: new THREE.Vector3(0, -1, 0) },
     uMirror: { value: -1 },
+    uScreen: { value: 1 },
     uTime: { value: 0 },
-    uKey: { value: new THREE.Vector3(-0.35, 0.8, 0.55) },
-    uSun: { value: new THREE.Vector3(0, 1, 0) },
+    uAt: { value: new THREE.Vector3() },
+    uTree: { value: new THREE.Vector2(0, 8.7) },
+    uYaw: { value: new THREE.Vector2(1, 0) },
     uBeside: { value: new THREE.Vector4() },
+    uPool: { value: new THREE.Vector4() },
+    uDepths: { value: new THREE.Vector2() },
+    uRings: { value: [] },
+    tCaustics: { value: null },
   };
 }
 
-export function bakedMaterial(shared, map, water) {
-  const [x0, x1, y0, y1, z0, z1] = water;
+export function clayMaterial(shared, { paint, sky, lamps }) {
   return new THREE.ShaderMaterial({
-    uniforms: {
-      ...shared,
-      map: { value: map },
-      uPool: { value: new THREE.Vector4(x0, x1, -y1, -y0) },
-      uDepths: { value: new THREE.Vector2(z0, z1) },
-    },
-    vertexShader: BAKED_VERTEX,
-    fragmentShader: BAKED_FRAGMENT,
+    uniforms: { ...shared, tPaint: { value: paint }, tSky: { value: sky }, tLamps: { value: lamps } },
+    vertexShader: CLAY_VERTEX,
+    fragmentShader: CLAY_FRAGMENT,
+  });
+}
+
+/** Finds the nearest clay first, so the costly shader above runs once a pixel. */
+export function nearestMaterial(shared) {
+  return new THREE.ShaderMaterial({ uniforms: shared, vertexShader: CLAY_VERTEX, fragmentShader: 'void main() { gl_FragColor = vec4(1.0); }', colorWrite: false });
+}
+
+/** Draws distance from the sun, for shadows. `at` moves a model along the shelf. */
+export function castMaterial(shared, map, at = { value: new THREE.Vector3() }) {
+  return new THREE.ShaderMaterial({
+    uniforms: { ...shared, uShade: map.uniforms.uShade, uCastAt: at },
+    vertexShader: `uniform mat4 uShade; uniform vec3 uCastAt; ${JELLY} void main() { gl_Position = uShade * vec4(jelly((modelMatrix * vec4(position, 1.0)).xyz) + uCastAt, 1.0); }`,
+    fragmentShader: 'void main() { gl_FragColor = vec4(gl_FragCoord.z); }',
+    blending: THREE.NoBlending,
+    side: THREE.DoubleSide,
   });
 }
 
@@ -176,6 +253,47 @@ export function waterGeometry([x0, x1, y0, y1, z0, z1], radius) {
   return geo;
 }
 
+/** Waves gathering sunlight: a net laid on the surface, drawn where its light
+    lands on the bed. Where the net bunches up, the light is brighter. */
+export function causticMaterial(shared) {
+  return new THREE.ShaderMaterial({
+    uniforms: shared,
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      uniform vec4 uPool;
+      uniform vec2 uDepths, uYaw;
+      uniform vec3 uSun;
+      varying vec2 vFrom;
+      ${WAVES}
+      void main() {
+        vec2 size = uPool.yw - uPool.xz + 0.24;
+        vec2 p = uPool.xz - 0.12 + size * 0.5 + position.xy * (size + 0.5);
+        vec3 w = waves(p, uTime);
+        vec3 sun = vec3(uSun.x * uYaw.x - uSun.z * uYaw.y, uSun.y, uSun.x * uYaw.y + uSun.z * uYaw.x);
+        vec3 flat_ = refract(-sun, vec3(0.0, 1.0, 0.0), 0.752);
+        vec3 bent = refract(-sun, normalize(vec3(-w.y, 1.0, -w.z)), 0.752);
+        vec2 q = p + (bent.xz / -bent.y - flat_.xz / -flat_.y) * (uDepths.y - uDepths.x);
+        vFrom = p * 100.0;
+        gl_Position = vec4((q - uPool.xz + 0.12) / size * 2.0 - 1.0, 0.0, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec4 uPool;
+      varying vec2 vFrom;
+      void main() {
+        vec2 a = dFdx(vFrom), b = dFdy(vFrom);
+        vec2 pixel = (uPool.yw - uPool.xz + 0.24) / CAUSTIC_SIZE * 100.0;
+        gl_FragColor = vec4(vec3(min(abs(a.x * b.y - a.y * b.x) / (pixel.x * pixel.y), 6.0)), 1.0);
+      }
+    `.replace('CAUSTIC_SIZE', CAUSTIC_SIZE.toFixed(1)),
+    blending: THREE.AdditiveBlending,
+    depthTest: false,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+}
+export const CAUSTIC_SIZE = 320;
+
 const LIVE_VERTEX = /* glsl */ `
   varying vec3 vN, vW, vL, vLN;
   varying vec2 vUv;
@@ -195,9 +313,7 @@ const LIVE_VERTEX = /* glsl */ `
   }
 `;
 
-export function waterMaterial(shared, { behind, depth, mirror, light, water, rings = [], tint = {} }) {
-  const [x0, x1, y0, y1] = water;
-  const list = Array.from({ length: 8 }, (_, i) => new THREE.Vector4(...(rings[i] ?? [0, 0, 0, 0])));
+export function waterMaterial(shared, { behind, depth, mirror, light, tint = {} }) {
   return new THREE.ShaderMaterial({
     uniforms: {
       ...shared,
@@ -207,95 +323,117 @@ export function waterMaterial(shared, { behind, depth, mirror, light, water, rin
       tLight: { value: light },
       uRes: { value: new THREE.Vector2(1, 1) },
       uClip: { value: new THREE.Vector2(0.1, 100) },
-      uRect: { value: new THREE.Vector4(x0, x1, -y1, -y0) },
-      uRings: { value: list },
+      uLens: { value: new THREE.Vector4() },
       uDeep: { value: new THREE.Color(tint.deep ?? '#356d8c') },
       uMilk: { value: new THREE.Color(tint.milk ?? '#66a0b8') },
       uPale: { value: new THREE.Color('#b2d6dc') },
-      uSky: { value: new THREE.Color('#e6efec') },
     },
     vertexShader: LIVE_VERTEX,
     fragmentShader: /* glsl */ `
       uniform sampler2D tBehind, tDepth, tMirror, tLight;
       uniform vec2 uRes, uClip;
-      uniform vec4 uRect;
-      uniform vec4 uRings[8]; // x, z, radius, strength
-      uniform vec3 uDeep, uMilk, uPale, uSky, uKey;
+      uniform vec4 uLens; // the camera's zoom and shift
+      uniform vec3 uDeep, uMilk, uPale;
       uniform float uTime;
       varying vec3 vN, vW, vL, vLN;
       varying float vEye;
       ${NOISE}
+      ${SUNLIGHT}
+      ${SHADE}
+      ${POOL}
+      ${WAVES}
+      ${DEVELOP}
       float eye(vec2 uv) {
         float z = texture2D(tDepth, uv).x * 2.0 - 1.0;
         return 2.0 * uClip.x * uClip.y / (uClip.y + uClip.x - z * (uClip.y - uClip.x));
       }
-      float swell(vec2 p) {
-        float h = 0.55 * vnoise(p * 2.3 + uTime * 0.16) + 0.3 * vnoise(p * 5.1 - uTime * 0.22) + 0.12 * vnoise(p * 11.0 + uTime * 0.3);
-        for (int i = 0; i < 8; i++) {
-          vec4 r = uRings[i];
-          if (r.w <= 0.0) continue;
-          float d = length(p - r.xy) - r.z;
-          h += r.w * 0.16 * sin(d * 46.0 - uTime * 2.4) * exp(-max(d, 0.0) * 7.0) * step(0.0, d);
-        }
-        return h;
+      /** Where a point in the scene is on screen. */
+      vec2 seen(vec3 w) {
+        vec3 p = (viewMatrix * vec4(w, 1.0)).xyz;
+        return (p.xy * uLens.xy / -p.z - uLens.zw) * 0.5 + 0.5;
       }
       void main() {
-        vec3 n = normalize(vN);
-        vec3 v = normalize(cameraPosition - vW);
+        vec3 n = normalize(vN), ray = normalize(vW - cameraPosition);
         float top = smoothstep(0.75, 0.98, vLN.y);
-        vec2 p = vL.xz;
-        // Slow swell on the surface; the sides stay calm like set resin.
-        float e = 0.012;
-        float h0 = swell(p);
-        vec2 grad = vec2(swell(p + vec2(e, 0.0)) - h0, swell(p + vec2(0.0, e)) - h0) / e;
-        vec3 nn = normalize(n + top * 0.075 * vec3(-grad.x, 0.0, -grad.y) + (1.0 - top) * 0.05 * vec3(vnoise(vL.xy * 6.0 + vL.z * 6.0) - 0.5, 0.0, vnoise(vL.zy * 6.0) - 0.5));
-        float nv = clamp(dot(nn, v), 0.0, 1.0);
+        // Waves on the surface; the sides stay calm like set resin.
+        vec3 wave = waves(vL.xz, uTime);
+        vec2 slope = vec2(wave.y * uYaw.x + wave.z * uYaw.y, -wave.y * uYaw.y + wave.z * uYaw.x);
+        vec3 nn = normalize(n - top * vec3(slope.x, 0.0, slope.y) + (1.0 - top) * 0.04 * vec3(vnoise(vL.xy * 6.0 + vL.z * 6.0) - 0.5, 0.0, vnoise(vL.zy * 6.0) - 0.5));
+        if (dot(nn, ray) > -0.03) nn = normalize(nn - ray * (dot(nn, ray) + 0.03));
 
+        // Bend the line of sight and follow it to the bed, or out of the block.
+        vec3 r = refract(ray, nn, 0.752), lr = toModel(r);
+        lr += (step(0.0, lr) * 2.0 - 1.0) * 1e-4;
+        vec3 far = (mix(vec3(uPool.x, uDepths.x, uPool.z), vec3(uPool.y, uDepths.y + 0.001, uPool.w), step(0.0, lr)) - vL) / lr;
+        float room = max(min(far.x, min(far.y, far.z)), 0.0);
         vec2 uv = gl_FragCoord.xy / uRes;
-        float thick = max(eye(uv) - vEye, 0.0);
-        vec3 vn = (viewMatrix * vec4(nn, 0.0)).xyz;
-        vec2 bend = -(vn.xy - (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xy * top) * min(thick, 0.9) * vec2(0.05, 0.05) * (0.4 + 0.9 * top);
-        bend += grad * top * min(thick, 0.7) * 0.012;
-        vec2 uv2 = uv + bend;
-        float t2 = eye(uv2) - vEye;
-        if (t2 < 0.02) { uv2 = uv; t2 = thick; }
+        float straight = min(max(eye(uv) - vEye, 0.0) * length(vW - cameraPosition) / vEye, room);
+        // Walk along until something stands in the way, then close in on it.
+        vec3 onward = -vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);
+        float pace = room / 14.0, lo = 0.0, run = room, turn = dot(r, onward);
+        for (int i = 1; i <= 14; i++) {
+          float s = pace * float(i), there = eye(seen(vW + r * s));
+          if (there < vEye + turn * s && there > vEye - 0.01) { run = s; break; }
+          lo = s;
+        }
+        for (int i = 0; i < 6; i++) {
+          float s = 0.5 * (lo + run);
+          if (eye(seen(vW + r * s)) < vEye + turn * s) run = s;
+          else lo = s;
+        }
+        vec2 uv2 = seen(vW + r * run);
+        // Never pick up something that stands in front of the water.
+        float ahead = smoothstep(0.0, 0.06, eye(uv2) - vEye);
+        uv2 = mix(uv, uv2, ahead);
+        run = mix(straight, run, ahead);
         vec4 behind = texture2D(tBehind, uv2);
-        thick = min(t2, 3.2) * behind.a + 0.9 * (1.0 - behind.a);
 
-        // Beer-Lambert tint plus a little milkiness, like coloured gelatine.
-        vec3 through = exp(-thick * vec3(2.5, 0.74, 0.40));
-        float milk = 1.0 - exp(-thick * 1.25);
-        vec2 luv = vec2((vL.x - uRect.x) / (uRect.y - uRect.x), (vL.z - uRect.z) / (uRect.w - uRect.z));
-        vec3 lit = mix(vec3(0.92, 0.94, 0.95) * mix(0.82, 1.0, smoothstep(0.2, 0.8, vLN.z)), mix(texture2D(tLight, luv).rgb, vec3(dot(texture2D(tLight, luv).rgb, vec3(0.3, 0.59, 0.11))) * vec3(0.97, 1.0, 1.02), 0.7), top);
-        vec3 body = mix(uMilk, uDeep, smoothstep(0.35, 1.9, thick)) * lit;
-        vec3 c = behind.rgb * through + body * milk * 0.92;
+        // The water takes out red first, and glows a little where light passes
+        // through it, like coloured gelatine: three stops along the way.
+        vec3 down = refract(-uSun, vec3(0.0, 1.0, 0.0), 0.752), ldown = toModel(down);
+        vec3 shafts = vec3(0.0);
+        for (int i = 0; i < 3; i++) {
+          float s = run * (float(i) + 0.5) / 3.0;
+          float deep = max(uDepths.y - vL.y - lr.y * s, 0.0), back = deep / -down.y;
+          vec3 from = vW + r * s - down * back;
+          shafts += sunlight(from + uAt, uTime) * quickShade(from + vec3(0.0, 0.01, 0.0)) * caustics(vL.xz + lr.xz * s - ldown.xz * back, deep) * exp(-back * SOAK);
+        }
+        vec2 luv = (vL.xz - uPool.xz) / (uPool.yw - uPool.xz);
+        vec3 open = mix(vec3(0.92, 0.94, 0.95) * mix(0.82, 1.0, smoothstep(0.2, 0.8, vLN.z)), vec3(dot(texture2D(tLight, luv).rgb, vec3(0.3, 0.59, 0.11))), top);
+        vec3 sun = sunlight(vW + uAt, uTime) * shade(vW, vec3(0.0, 1.0, 0.0));
+        vec3 light = (uRoom * 1.25 * open + uKeyLight * 0.27 * shafts) / 1.15;
+        vec3 shine = (uRoom * 1.25 * open + uKeyLight * 0.62 * sun) / 1.15;
+        // The glow is the water's own colour more than the light's.
+        light = mix(light, vec3(dot(light, vec3(0.3, 0.55, 0.15))), 0.65);
+        float milk = 1.0 - exp(-run * 1.1);
+        // A richer tint than the paint says, to hold its own in warm sunlight.
+        vec3 body = mix(uMilk, uDeep, smoothstep(0.35, 1.9, run)) * vec3(0.5, 1.02, 1.42);
+        vec3 c = behind.rgb * exp(-run * vec3(2.5, 0.62, 0.18)) + body * light * milk * 0.8;
 
-        // Pale drifting patches on the surface.
-        float patch1 = smoothstep(0.52, 0.72, vnoise(p * 1.9 + vec2(uTime * 0.05, -uTime * 0.03)) * 0.65 + vnoise(p * 4.3 - uTime * 0.06) * 0.35);
-        c = mix(c, uPale * lit, top * (0.05 + 0.2 * patch1));
-        c += top * lit * uPale * 0.2 * web(p * 0.8, uTime * 0.7);
+        // Reflection: the scenery from its mirrored picture, shifted by the
+        // waves, and behind it the wall with its own moving light.
+        float nv = clamp(-dot(nn, ray), 0.0, 1.0);
+        float fresnel = 0.02 + 0.98 * pow(1.0 - nv, 5.0);
+        vec3 away = reflect(ray, nn);
+        away.y = mix(away.y, abs(away.y), top);
+        vec3 image = vW + away * 1.1;
+        image.y = 2.0 * vW.y - image.y;
+        vec4 m = texture2D(tMirror, seen(image)) * top;
+        vec3 s = vW + uAt, hit = s + away * min((${WALL_Z.toFixed(1)} - s.z) / min(away.z, -0.08), 24.0);
+        vec3 wall = PAPER * plainLight(1.0, vec3(softSunlight(atWindow(hit), hit.x, breeze(atWindow(hit), uTime, 1.0), 0.3) * max(uSun.z, 0.0) * step(away.z, -0.08)));
+        float amount = mix(clamp(fresnel, 0.0, 0.5), clamp(0.07 + fresnel * 2.4, 0.0, 0.85), top);
+        c = mix(c, m.rgb + wall * (1.0 - m.a), amount);
 
-        // Mirror of the scenery, warm sky where nothing stands.
-        vec4 m = texture2D(tMirror, uv + grad * 0.012);
-        vec3 refl = m.rgb + uSky * 0.95 * (1.0 - m.a);
-        float f = 0.02 + 0.98 * pow(1.0 - nv, 5.0);
-        c = mix(c, refl, top * clamp(0.1 + f * 1.1, 0.0, 0.7));
         // Rounded edges and corner catch the light.
         float edge = (1.0 - top) * smoothstep(0.08, 0.6, vLN.y);
-        c = mix(c, uPale * 1.05, edge * 0.55);
-        c += (1.0 - top) * pow(1.0 - nv, 3.0) * uPale * 0.3;
-        // Ripple crests and sun glints.
-        for (int i = 0; i < 8; i++) {
-          vec4 r = uRings[i];
-          if (r.w <= 0.0) continue;
-          float d = length(p - r.xy) - r.z;
-          float w = sin(d * 46.0 - uTime * 2.4);
-          c += top * uPale * r.w * 0.34 * smoothstep(0.72, 1.0, w) * exp(-max(d, 0.0) * 8.0) * step(0.0, d);
-        }
-        c += top * vec3(1.0, 0.95, 0.85) * pow(clamp(dot(reflect(-v, nn), normalize(uKey + vec3(0.0, -0.2, -0.9))), 0.0, 1.0), 260.0) * 0.8;
+        c = mix(c, uPale * shine, edge * 0.5);
+        c += (1.0 - top) * pow(1.0 - nv, 3.0) * uPale * shine * 0.25;
+        // Glints on the waves that face the brightest part of the wall.
+        vec3 bright = normalize(vec3(-uSun.x, uSun.y + 0.25, -abs(uSun.z) - 0.5));
+        c += top * uKeyLight * sun * (pow(clamp(dot(away, bright), 0.0, 1.0), 240.0) * 0.9 + 0.035);
         float alpha = 1.0 - (1.0 - behind.a) * (1.0 - clamp(milk * 1.35, 0.0, 0.96));
-        gl_FragColor = vec4(c, alpha);
-        #include <colorspace_fragment>
+        c += beams(cameraPosition + uAt, ray, length(vW - cameraPosition), uAt.y, uTime) * 0.32;
+        gl_FragColor = vec4(develop(c), alpha);
       }
     `,
     blending: THREE.NoBlending,
@@ -379,9 +517,11 @@ export function fallMaterial(shared, length, round = false) {
     vertexShader: LIVE_VERTEX,
     fragmentShader: /* glsl */ `
       uniform float uTime, uLength, uRim;
+      uniform vec3 uAt;
       varying vec2 vUv;
       varying vec3 vN, vW;
       ${NOISE}
+      ${SUNLIGHT}
       void main() {
         float s = vUv.y * 2.6 - uTime * 1.5;
         float a = vnoise(vec2(vUv.x * 9.0, s)), b = vnoise(vec2(vUv.x * 21.0 + 5.0, s * 1.7));
@@ -390,6 +530,7 @@ export function fallMaterial(shared, length, round = false) {
         vec3 c = mix(vec3(0.27, 0.56, 0.61), vec3(0.80, 0.91, 0.88), clamp(0.25 + streak + foam, 0.0, 1.0));
         float rim = uRim * (1.0 - 0.6 * foam) * (0.3 + 0.7 * smoothstep(0.25, 0.95, 1.0 - abs(dot(normalize(vN), normalize(cameraPosition - vW)))));
         c = mix(c, vec3(0.20, 0.52, 0.60), rim * 0.8);
+        c *= (uRoom * 1.25 + uKeyLight * 0.5 * sunlight(vW + uAt, uTime)) / 1.15;
         float side = smoothstep(0.0, 0.14, vUv.x + 0.05 * (b - 0.5)) * smoothstep(1.0, 0.86, vUv.x - 0.05 * (a - 0.5));
         float alpha = side * mix(0.62, 0.96, clamp(streak + foam, 0.0, 1.0)) * smoothstep(0.0, 0.1, vUv.y);
         gl_FragColor = vec4(c, alpha);
@@ -404,30 +545,7 @@ export function fallMaterial(shared, length, round = false) {
   });
 }
 
-/* ---------- Soft shadow on the paper, lamp glows, drifting specks ---------- */
-
-export function shadowMaterial(shared, map) {
-  return new THREE.ShaderMaterial({
-    uniforms: { map: { value: map } },
-    vertexShader: 'varying vec2 vUv; varying vec4 vClip; void main() { vUv = uv; vClip = gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: /* glsl */ `
-      uniform sampler2D map;
-      varying vec2 vUv;
-      varying vec4 vClip;
-      void main() {
-        vec4 c = texture2D(map, vec2(vUv.x, 1.0 - vUv.y));
-        float a = c.a;
-        // Melt into the paper before the canvas ends.
-        vec2 e = abs(vClip.xy / vClip.w);
-        a *= smoothstep(1.0, 0.75, max(e.x, e.y));
-        gl_FragColor = vec4(c.rgb * a, a);
-      }
-    `,
-    transparent: true,
-    premultipliedAlpha: true,
-    depthWrite: false,
-  });
-}
+/* ---------- Lamp glows, drifting specks ---------- */
 
 // Camera-facing quads: lamp halos, fireflies, petals or chimney smoke.
 export function spriteCloud(shared, items, { mode, pixel = 1 }) {
@@ -454,10 +572,10 @@ export function spriteCloud(shared, items, { mode, pixel = 1 }) {
     smoke: 'float f = fract(uTime * 0.07 + s); p += vec3(0.25 * f + 0.05 * sin(f * 8.0 + s * 9.0), f * 0.95, 0.0); size *= 0.45 + 1.5 * f; fade = smoothstep(0.0, 0.12, f) * (1.0 - f);',
   };
   const looks = {
-    glow: 'float a = exp(-r * r * 4.2) * 0.5 * smoothstep(1.0, 0.6, r); gl_FragColor = vec4(vec3(1.0, 0.68, 0.27) * a, a * 0.12);',
-    fly: 'float a = (smoothstep(0.24, 0.12, r) + 0.45 * exp(-r * r * 7.0) * smoothstep(1.0, 0.6, r)) * vFade; gl_FragColor = vec4(vec3(1.0, 0.88, 0.45) * a, a * 0.75);',
-    fall: 'float a = smoothstep(1.0, 0.8, length(vC * vec2(1.0, 1.9))) * vFade; gl_FragColor = vec4(mix(uTint, uTint * 1.15, vC.x * 0.5 + 0.5) * a, a);',
-    smoke: 'float a = smoothstep(1.0, 0.2, r) * 0.42 * vFade; gl_FragColor = vec4(vec3(1.0, 0.965, 0.9) * a, a);',
+    glow: 'float a = exp(-r * r * 4.2) * 0.5 * smoothstep(1.0, 0.6, r); a *= 0.3 + 0.8 * uLamps; gl_FragColor = vec4(vec3(1.0, 0.68, 0.27) * a, a * 0.12);',
+    fly: 'float a = (smoothstep(0.24, 0.12, r) + 0.45 * exp(-r * r * 7.0) * smoothstep(1.0, 0.6, r)) * vFade * min(0.2 + 0.75 * uLamps, 1.0); gl_FragColor = vec4(vec3(1.0, 0.88, 0.45) * a, a * 0.75);',
+    fall: 'float a = smoothstep(1.0, 0.8, length(vC * vec2(1.0, 1.9))) * vFade; gl_FragColor = vec4(mix(uTint, uTint * 1.15, vC.x * 0.5 + 0.5) * air * a, a);',
+    smoke: 'float a = smoothstep(1.0, 0.2, r) * 0.42 * vFade; gl_FragColor = vec4(vec3(1.0, 0.965, 0.9) * air * a, a);',
   };
   const material = new THREE.ShaderMaterial({
     uniforms: { ...shared, uTint: { value: new THREE.Vector3(0.96, 0.72, 0.2) } },
@@ -480,7 +598,7 @@ export function spriteCloud(shared, items, { mode, pixel = 1 }) {
         gl_Position = projectionMatrix * mv;
       }
     `,
-    fragmentShader: `uniform vec3 uTint; varying vec2 vC; varying float vFade; void main() { float r = length(vC); ${looks[mode]} }`,
+    fragmentShader: `uniform vec3 uTint, uRoom, uKeyLight; uniform float uLamps; varying vec2 vC; varying float vFade; void main() { float r = length(vC); vec3 air = pow((uRoom * 1.25 + uKeyLight * 0.28) / 1.15, vec3(0.4545)); ${looks[mode]} }`,
     transparent: true,
     premultipliedAlpha: true,
     depthWrite: false,

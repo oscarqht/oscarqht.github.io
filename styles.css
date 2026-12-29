@@ -21,11 +21,30 @@
   --paper-deep: #e4caa5;
   --card: #fcf3dc;
   --line: #dcc6a3;
-  --ink: #4a3128;
-  --ink-soft: #7c5f4c;
-  --accent: #a8482a;
+  --ink: #432a21;
+  --ink-soft: #4a2f23;
+  --accent: #601d09;
+  --button: #f3e3c6;
+  --button-over: #ecd6b0;
+  --card-over: #fffaf0;
+  --halo: rgb(255 244 222 / 0.55);
   --edge: clamp(1.25rem, 4vw, 4rem);
+  --column: max(var(--edge), 50% - 50rem + var(--edge));
   color-scheme: light;
+}
+
+/* js/time-panel.js sets this from the time of day, and fine-tunes the ink. */
+:root[data-light="night"] {
+  --card: #2b3048;
+  --card-over: #363c58;
+  --line: #4d5474;
+  --ink: #fbf0dc;
+  --ink-soft: #e2d7c7;
+  --accent: #ffc49a;
+  --button: #3b4160;
+  --button-over: #495073;
+  --halo: rgb(24 28 48 / 0.6);
+  color-scheme: dark;
 }
 
 *,
@@ -84,7 +103,7 @@ a { color: inherit; }
   flex-direction: column;
   min-height: 100vh;
   min-height: 100svh;
-  padding: clamp(1.25rem, 3.2vh, 2.5rem) max(var(--edge), 50% - 50rem + var(--edge)) clamp(1.75rem, 4vh, 3rem);
+  padding: clamp(1.25rem, 3.2vh, 2.5rem) var(--column) clamp(1.75rem, 4vh, 3rem);
   overflow-x: clip;
 }
 
@@ -93,7 +112,15 @@ a { color: inherit; }
   grid-template-columns: 1fr auto;
   align-items: start;
   gap: 0 1.5rem;
+  /* Above the light on the wall, and clear of the time button. */
+  position: relative;
+  z-index: 1;
+  padding-right: 3.5rem;
+  text-shadow: 0 0 0.7em var(--halo);
+  pointer-events: none;
 }
+
+.site-header a { pointer-events: auto; text-shadow: none; }
 
 h1 {
   font-size: clamp(2.1rem, 1.35rem + 2.6vw, 3.6rem);
@@ -128,7 +155,7 @@ h1 {
 
 .pill:hover {
   border-color: #c7a878;
-  background: #fffaf0;
+  background: var(--card-over);
 }
 
 main {
@@ -261,7 +288,20 @@ main {
   transition: opacity 0.3s;
 }
 
-.is-away .diorama__shadow { opacity: 0; }
+.is-away .diorama__shadow,
+.has-light .is-3d .diorama__shadow { opacity: 0; }
+
+/* The light on the wall and the wood, drawn over both by js/room.js. It hangs
+   in the first model's box, below the models, but covers the whole page. */
+.room-light {
+  position: absolute;
+  z-index: 1;
+  display: block;
+  pointer-events: none;
+  animation: room-light 0.7s;
+}
+
+@keyframes room-light { from { opacity: 0; } }
 
 /* Both reach past the box they are framed in, so treetops, palm leaves and
    wobbles are never cut off. js/stage.js reads this overhang from here. */
@@ -311,6 +351,7 @@ main {
   max-width: 19rem;
   margin-top: calc(0.5 * var(--u));
   text-align: center;
+  text-shadow: 0 0 0.7em var(--halo);
 }
 
 h2 {
@@ -331,7 +372,7 @@ h2 {
   color: var(--accent);
   font-weight: 600;
   text-decoration: underline;
-  text-decoration-color: rgb(168 72 42 / 0.35);
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
   text-decoration-thickness: 1.5px;
   text-underline-offset: 0.28em;
 }
@@ -359,6 +400,7 @@ h2 {
 .viewer__backdrop {
   position: absolute;
   inset: 0;
+  isolation: isolate; /* keeps the light on it behind the model */
   opacity: 0;
   background: linear-gradient(168deg, var(--paper-light) 0%, var(--paper) 34%, #edd8b8 72%, var(--paper-deep) 100%);
   transition: opacity 0.3s;
@@ -411,6 +453,7 @@ h2 {
 }
 
 .viewer__count {
+  margin-right: 4rem;
   color: var(--ink-soft);
   font-size: 1.125rem;
 }
@@ -426,7 +469,7 @@ h2 {
   gap: 0.75rem;
   width: min(34rem, calc(100vw - 1.75rem));
   padding: 0.9rem 0.9rem 0.8rem;
-  border: 1.5px solid #ead9ba;
+  border: 1.5px solid var(--line);
   border-radius: 1.6rem;
   background: var(--card);
   text-align: center;
@@ -436,7 +479,7 @@ h2 {
 .viewer__card .project-link { padding-block: 0.3rem 0.2rem; }
 
 .viewer__hint {
-  color: #8a6d57;
+  color: var(--ink-soft);
   font-size: 0.9375rem;
 }
 
@@ -456,16 +499,156 @@ h2 {
   border: 0;
   border-radius: 50%;
   color: var(--ink);
-  background: #f3e3c6;
+  background: var(--button);
   cursor: pointer;
   transition: background-color 0.2s;
 }
 
-.viewer__nav:hover { background: #ecd6b0; }
+.viewer__nav:hover { background: var(--button-over); }
 
 .viewer__nav svg { width: 1.2rem; height: 1.2rem; }
 
 .viewer-open body { overflow: hidden; }
+
+/* ---------- Time of day ---------- */
+
+.time__button {
+  position: fixed;
+  z-index: 10;
+  top: clamp(1.25rem, 3.2vh, 2.5rem);
+  right: var(--column);
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 1.5px solid var(--line);
+  border-radius: 50%;
+  color: var(--ink);
+  background: var(--card);
+  box-shadow: 0 0.2rem 0.7rem rgb(60 34 18 / 0.22);
+  cursor: pointer;
+  transition: background-color 0.2s, border-color 0.2s;
+}
+
+.viewer .time__button { top: clamp(1rem, 2.6vh, 1.75rem); right: var(--edge); }
+
+.time__button:hover,
+.time__button[aria-expanded="true"] {
+  border-color: #c7a878;
+  background: var(--card-over);
+}
+
+.time__button:focus-visible { border-radius: 50%; }
+
+.time__button svg {
+  width: 1.4rem;
+  height: 1.4rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.time__panel {
+  position: fixed;
+  z-index: 10;
+  top: calc(clamp(1.25rem, 3.2vh, 2.5rem) + 3.4rem);
+  right: var(--column);
+  width: min(20rem, calc(100vw - 2.5rem));
+  padding: 1rem 1.1rem 1.1rem;
+  border: 1.5px solid var(--line);
+  border-radius: 1.4rem;
+  color: var(--ink);
+  background: var(--card);
+  box-shadow: 0 0.5rem 1.6rem rgb(60 34 18 / 0.28);
+}
+
+.viewer .time__panel { top: calc(clamp(1rem, 2.6vh, 1.75rem) + 3.4rem); right: var(--edge); }
+
+.time__panel[hidden] { display: none; }
+
+.time__now {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.time__name { font-size: 1.25rem; font-weight: 600; }
+.time__clock { color: var(--ink-soft); }
+
+/* The track is the sky from just before dawn, round to the end of the night. */
+.time__slider {
+  --thumb: 1.6rem;
+  display: block;
+  width: 100%;
+  height: 2.75rem;
+  margin: 0.1rem 0 0.4rem;
+  background: none;
+  cursor: pointer;
+  appearance: none;
+}
+
+.time__slider::-webkit-slider-runnable-track {
+  height: 0.85rem;
+  border-radius: 1rem;
+  background: var(--sky);
+}
+
+.time__slider::-moz-range-track {
+  height: 0.85rem;
+  border-radius: 1rem;
+  background: var(--sky);
+}
+
+.time__slider {
+  --sky: linear-gradient(90deg, #4a5078, #e79a62 6%, #f8cf86 11%, #ffe7ab 19%, #fff3cf 32%, #ffe3a0 45%, #f6b25e 52%, #dd6f4c 57%, #6a5284 61%, #2f3a66 67%, #232c50);
+}
+
+.time__slider::-webkit-slider-thumb {
+  width: var(--thumb);
+  height: var(--thumb);
+  margin-top: -0.375rem;
+  border: 3px solid #fffaf0;
+  border-radius: 50%;
+  background: #f0a63c;
+  box-shadow: 0 0.1rem 0.4rem rgb(40 22 12 / 0.45);
+  appearance: none;
+}
+
+.time__slider::-moz-range-thumb {
+  box-sizing: border-box;
+  width: var(--thumb);
+  height: var(--thumb);
+  border: 3px solid #fffaf0;
+  border-radius: 50%;
+  background: #f0a63c;
+  box-shadow: 0 0.1rem 0.4rem rgb(40 22 12 / 0.45);
+}
+
+:root[data-light="night"] .time__slider::-webkit-slider-thumb { background: #b9c6ea; }
+:root[data-light="night"] .time__slider::-moz-range-thumb { background: #b9c6ea; }
+
+.time__hours {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
+.time__hours button {
+  min-height: 2.75rem;
+  padding: 0.3rem 0.5rem;
+  border: 1.5px solid transparent;
+  border-radius: 1rem;
+  color: var(--ink);
+  background: var(--button);
+  font: 600 1rem/1.2 "Klee One", cursive;
+  cursor: pointer;
+  transition: background-color 0.2s, border-color 0.2s;
+}
+
+.time__hours button:hover { background: var(--button-over); }
+.time__hours button[aria-pressed="true"] { border-color: var(--accent); }
 
 /* ---------- Narrower screens ---------- */
 
@@ -504,6 +687,7 @@ h2 {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .room-light { animation: none; }
   *,
   *::before,
   *::after { transition-duration: 0.01ms !important; }
