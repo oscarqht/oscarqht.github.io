@@ -3,15 +3,17 @@ upright stone with six firing ports, floats inside its shield over a muddy beach
 while a squad hauls the Stone Burner towards it from their landing craft. A shot
 down craft lies in pieces, one of them still on fire. Everything but the ground
 is the game's own model, copied out by battle-of-enfeil-models.mjs. The page
-draws the shield, the flames and the smoke (js/worlds.js)."""
+draws the shield, the flames, the smoke and Okimora's fire (js/worlds.js)."""
 import gzip
 import json
 import math
 import os
+import random
 
 import bmesh
 import bpy
 from mathutils import Matrix, Vector, noise
+from mathutils.bvhtree import BVHTree
 
 from kit import World, lin, paint, smoothstep
 
@@ -175,7 +177,7 @@ def on_ground(x, y, sink=0.0):
 def okimora(w, m):
     s = TALL / 164.1
     where = Matrix.Translation(STONE) @ turned((0, 0, 0), 22, scale=s) @ Matrix.Translation((0, -99.7, 0))
-    w.part, w.detail = 'plane', 1.0
+    w.part, w.detail, w.ports = 'plane', 1.0, []
     put(w, m['stone'], where, {'stone': stone}, smooth=60)
     # The ports are a few metres wide in the game, too small to see here.
     for i, (x, y, z, *out) in enumerate(m['ports']):
@@ -184,6 +186,7 @@ def okimora(w, m):
         w.lathe([(1.02 * k, -2.2 * k), (1.12 * k, -.1 * k), (1.0 * k, .16 * k), (.8 * k, .1 * k), (.72 * k, -.3 * k)], clay('#5d5468', '#786e84', '#443c50', bump=.2), seg=20)
         w.lathe([(0, .02 * k), (.42 * k, -.03 * k), (.76 * k, -.28 * k)], ember(3.4), seg=20, smooth=180)
         at = w.frame @ Vector((0, 0, 1.5 * k))
+        w.ports.append((w.frame @ Vector((0, 0, .1 * k)), (at - w.frame.translation).normalized()))
         w.frame = old
         w.lights.append((at, .5 if i else .8))
     w.part, w.detail = 'static', 1.0
@@ -199,23 +202,30 @@ def craft(w, m):
     w.detail = 1.0
 
 
+def soldier(w, model, x, y, turn):
+    first = len(w.objs)
+    put(w, model, turned(on_ground(x, y), turn, scale=MAN), ARMOUR)
+    w.crew.append((Vector((x, y)), w.objs[first:]))
+
+
 def squad(w, m):
+    w.crew = []
     way = turned(on_ground(*SLED, -.01), HEADING, scale=MAN)
     w.detail = 1.9
     put(w, m['sled'], way, GEAR)
     w.lights.append((way @ Vector((0, 1.75, 0)), .3))
     for name, side, ahead in (('haulA', .5, 2.95), ('haulB', -.5, 2.6)):
         x, y, _ = way @ Vector((side, 0, -ahead))
+        soldier(w, m[name], x, y, HEADING)
         man = turned(on_ground(x, y), HEADING, scale=MAN)
-        put(w, m[name], man, ARMOUR)
         for (hx, hy, hz), a in zip(m[name]['hands'], (1, -1)):
             hand, hook = man @ Vector((hx, hy, hz)), way @ Vector((side * .6 + a * .06, .4, -1.38))
             sag = Vector((0, 0, .02))
             w.tube([hook, hook.lerp(hand, .33) - sag, hook.lerp(hand, .7) - sag * .7, hand], .0075, clay('#c9793f', '#e09a59', '#a05a30', bump=0), ring=5, refine=2)
     x, y, _ = way @ Vector((0, 0, 1.78))
-    put(w, m['push'], turned(on_ground(x, y), HEADING, scale=MAN), ARMOUR)
+    soldier(w, m['push'], x, y, HEADING)
     for name, x, y, turn in (('guard', .56, -.46, -24), ('kneel', -1.72, -.92, -66)):
-        put(w, m[name], turned(on_ground(x, y), turn, scale=MAN), ARMOUR)
+        soldier(w, m[name], x, y, turn)
     w.detail = 1.0
 
 
@@ -354,6 +364,49 @@ def wreckage(w, m):
         w.merge(lambda sub: put(sub, m[name], where, GEAR), rock(), voxel=.014, smooth=2, tris=1800)
 
 
+# ---------------------------------------------------------------- Okimora's fire
+
+def salvos(w, each=9, bolts=6):
+    """Bursts from every port, stitched across the ground around the soldiers.
+    Finds what each bolt runs into, and leaves out any that would hit a man."""
+    rng = random.Random(8)
+    men = {o.name for _, parts in w.crew for o in parts}
+    verts, faces, man = [], [], []
+    for o in w.objs:
+        if o['part'] == 'static':
+            first = len(verts)
+            verts += [v.co.copy() for v in o.data.vertices]
+            for p in o.data.polygons:
+                faces.append([first + i for i in p.vertices])
+                man.append(o.name in men)
+    scene = BVHTree.FromPolygons(verts, faces)
+
+    def lands(port, spot):
+        at, out = w.ports[port]
+        way = (spot - at).normalized()
+        if way.dot(out) < .12:
+            return None
+        hit, _, face, _ = scene.ray_cast(at, way)
+        if not hit or man[face] or max(abs(hit.x), abs(hit.y)) > 1.93 or hit.z < .55:
+            return None
+        return hit if min((hit.xy - c).length for c, _ in w.crew) > .13 else None
+    bursts = []
+    for port in range(len(w.ports)):
+        for i in range(each):
+            for _ in range(400):
+                c, a, b = w.crew[(i + port) % len(w.crew)][0], rng.uniform(0, math.tau), rng.uniform(0, math.tau)
+                start, step = c + Vector((math.cos(a), math.sin(a))) * rng.uniform(.18, .5), Vector((math.cos(b), math.sin(b))) * rng.uniform(.09, .17)
+                hits = []
+                for n in range(bolts):
+                    q = start + step * (n - bolts / 2) + Vector((rng.uniform(-.05, .05), rng.uniform(-.05, .05)))
+                    hits.append(lands(port, Vector((q.x, q.y, height(q.x, q.y)))))
+                if all(hits):
+                    bursts.append([port, *(round(v, 2) for h in hits for v in (h.x, h.z, -h.y))])
+                    break
+    print('SALVOS', len(bursts), [sum(b[0] == p for b in bursts) for p in range(len(w.ports))])
+    return {'ports': [[round(v, 3) for v in (p.x, p.z, -p.y)] for p, _ in w.ports], 'bursts': bursts}
+
+
 def build():
     w = World(41)
     m = models()
@@ -364,4 +417,5 @@ def build():
     wreckage(w, m)
     w.water = None
     w.pivots = {'plane': STONE}
+    w.shots = salvos(w)
     return w

@@ -610,6 +610,154 @@ export function shieldMaterial(shared, { ground }) {
   return material;
 }
 
+/* ---------- Bolts of light, and the sparks they strike ---------- */
+
+const BOLTS = 6; // in a burst
+const SPEED = 5.2; // units a second
+const PAUSE = [0.16, 0.09]; // seconds between two bolts: the main gun, the other ports
+
+/**
+ * Fire from a row of ports. `bursts` lists where the bolts of every burst land:
+ * the port, then six points. The first port is the main gun: four bigger bolts.
+ * `carrier` moves the ports along with the thing they are part of.
+ */
+export function boltCloud(shared, { ports, bursts }, carrier) {
+  const corner = [], info = [], idx = [];
+  const quad = (...values) => {
+    const b = corner.length / 2;
+    for (const q of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      corner.push(...q);
+      info.push(...values);
+    }
+    idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+  };
+  // kind: 0 a bolt, 1 the flash at the port, 2 the flash where it lands, 3 a
+  // spark at the port, 4 a spark where it lands.
+  ports.forEach((_, port) => {
+    for (let bolt = 0; bolt < (port ? BOLTS : 4); bolt++) {
+      const seed = port * 7.31 + bolt * 1.93;
+      for (const kind of [0, 1, 2]) quad(port, bolt, kind, seed);
+      for (let i = 0; i < 4; i++) quad(port, bolt, 3, seed + 0.137 * (i + 1));
+      for (let i = 0; i < 11; i++) quad(port, bolt, 4, seed + 0.137 * (i + 5));
+    }
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array((corner.length / 2) * 3), 3));
+  geo.setAttribute('corner', new THREE.Float32BufferAttribute(corner, 2));
+  geo.setAttribute('info', new THREE.Float32BufferAttribute(info, 4));
+  geo.setIndex(idx);
+  const material = new THREE.ShaderMaterial({
+    uniforms: {
+      ...shared,
+      uCarrier: { value: carrier },
+      uFrom: { value: ports.map((p) => new THREE.Vector3(...p)) },
+      uTo: { value: Array.from({ length: ports.length * BOLTS }, () => new THREE.Vector3()) },
+      uAge: { value: ports.map(() => -1) }, // seconds since the burst began, below 0 for silence
+    },
+    vertexShader: /* glsl */ `
+      attribute vec2 corner;
+      attribute vec4 info;
+      uniform mat4 uCarrier;
+      uniform vec3 uFrom[${ports.length}], uTo[${ports.length * BOLTS}];
+      uniform float uAge[${ports.length}];
+      varying vec2 vP;
+      varying float vLong, vWide, vKind, vFade, vSeed;
+      ${JELLY}
+      float rnd(float k) { return fract(sin(info.w * 12.9898 + k * 78.233) * 43758.5453); }
+      vec4 seen(vec3 p) { return viewMatrix * vec4(jelly((modelMatrix * vec4(p, 1.0)).xyz), 1.0); }
+      void main() {
+        int port = int(info.x + 0.5);
+        float kind = info.z, big = port == 0 ? 1.7 : 1.0;
+        float age = uAge[port] - info.y * (port == 0 ? ${PAUSE[0].toFixed(2)} : ${PAUSE[1].toFixed(2)});
+        vec3 from = (uCarrier * vec4(uFrom[port], 1.0)).xyz, to = uTo[port * ${BOLTS} + int(info.y + 0.5)];
+        float far = distance(from, to), since = kind == 2.0 || kind == 4.0 ? age - far / ${SPEED.toFixed(1)} : age;
+        vec3 at = kind == 2.0 || kind == 4.0 ? to : from, a = at, b = at;
+        float wide = 0.0, fade = 0.0;
+        if (uAge[port] >= 0.0 && since > 0.0) {
+          if (kind == 0.0) {
+            float head = age * ${SPEED.toFixed(1)}, tail = head - 0.3 * (0.8 + 0.4 * rnd(1.0)) * mix(1.0, big, 0.6);
+            if (tail < far) {
+              a = mix(from, to, clamp(tail / far, 0.0, 1.0));
+              b = mix(from, to, clamp(head / far, 0.0, 1.0));
+              wide = 0.062 * big;
+              fade = 1.0;
+            }
+          } else if (kind < 2.5) {
+            fade = exp(-since * (kind == 1.0 ? 15.0 : 9.0)) * step(since, 0.6);
+            wide = (kind == 1.0 ? 0.17 : 0.2) * big * (0.75 + 0.5 * rnd(2.0));
+          } else {
+            // Thrown up from the ground, or out of the port, and pulled down again.
+            float turn = rnd(3.0) * 6.2832, life = 0.28 + 0.42 * rnd(4.0), then = max(since - 0.045, 0.0);
+            vec3 way = kind == 4.0
+              ? vec3(cos(turn) * (0.25 + 0.75 * rnd(5.0)), 0.7 + 1.35 * rnd(6.0), sin(turn) * (0.25 + 0.75 * rnd(5.0)))
+              : normalize(to - from) * (0.3 + 0.9 * rnd(5.0)) + 0.75 * (vec3(rnd(3.0), rnd(6.0), rnd(7.0)) - 0.5);
+            way *= mix(1.0, big, 0.5);
+            a = at + way * then - vec3(0.0, 2.3 * then * then, 0.0);
+            b = at + way * since - vec3(0.0, 2.3 * since * since, 0.0);
+            fade = clamp(1.0 - since / life, 0.0, 1.0);
+            wide = 0.017;
+          }
+        }
+        vec4 low = seen(a), high = seen(b);
+        vec2 along = high.xy - low.xy;
+        vLong = length(along);
+        along = vLong > 1e-4 ? along / vLong : vec2(0.0, 1.0);
+        vec4 mv = mix(low, high, corner.y * 0.5 + 0.5);
+        mv.xy += (along * corner.y + vec2(along.y, -along.x) * corner.x) * wide;
+        mv.z += kind == 1.0 || kind == 2.0 ? 0.08 : 0.01;
+        vP = vec2(corner.x * wide, (corner.y * 0.5 + 0.5) * vLong + corner.y * wide);
+        vWide = max(wide, 1e-4);
+        vKind = kind;
+        vFade = fade;
+        vSeed = info.w;
+        gl_Position = fade > 0.004 ? projectionMatrix * mv : vec4(2.0, 2.0, 2.0, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying vec2 vP;
+      varying float vLong, vWide, vKind, vFade, vSeed;
+      const vec3 HOT = vec3(1.0, 0.95, 0.82), WARM = vec3(1.0, 0.45, 0.10);
+      void main() {
+        float d = length(vec2(vP.x, max(max(-vP.y, vP.y - vLong), 0.0))) / vWide;
+        if (vKind < 0.5) {
+          // A pale core in an orange rim, with a soft glow around it.
+          float body = smoothstep(0.46, 0.34, d), halo = pow(max(1.0 - d, 0.0), 2.0) * 0.6, a = max(body, halo);
+          gl_FragColor = vec4(mix(WARM, HOT, smoothstep(0.34, 0.2, d)) * a, max(body, halo * 0.7));
+        } else if (vKind < 2.5) {
+          vec2 q = vP / vWide;
+          float r = length(q), turn = atan(q.y, q.x);
+          float spikes = pow(abs(cos(turn * 2.0 + vSeed * 9.0)), 22.0) + 0.6 * pow(abs(cos(turn * 3.0 + vSeed * 5.0)), 26.0);
+          float a = clamp(1.5 * exp(-r * r * 26.0) + 0.6 * exp(-r * r * 5.0) + spikes * exp(-r * 3.4), 0.0, 1.0) * smoothstep(1.0, 0.7, r) * min(vFade * 1.3, 1.0);
+          gl_FragColor = vec4(mix(WARM, HOT, clamp(1.6 * exp(-r * r * 12.0) * vFade, 0.0, 1.0)) * a, a * 0.75);
+        } else {
+          float a = smoothstep(1.0, 0.35, d) * min(vFade * 1.8, 1.0);
+          gl_FragColor = vec4(mix(WARM, HOT, vFade * vFade) * a, a);
+        }
+      }
+    `,
+    transparent: true,
+    premultipliedAlpha: true,
+    depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.frustumCulled = false;
+
+  const lists = ports.map((_, port) => bursts.filter((b) => b[0] === port));
+  /** Every port picks a burst at random, again and again, and sometimes rests. */
+  mesh.fire = (t) => {
+    const { uAge, uTo } = material.uniforms;
+    lists.forEach((list, port) => {
+      const beat = 2.5 + 0.43 * port, turn = Math.floor(t / beat + port * 0.39);
+      const rnd = (k) => { const v = Math.sin(turn * 12.9898 + port * 78.233 + k * 37.719) * 43758.5453; return v - Math.floor(v); };
+      const since = (t / beat + port * 0.39 - turn) * beat - 0.6 * rnd(1);
+      uAge.value[port] = t > 0 && list.length && rnd(2) < 0.72 ? since : -1; // time stands still at 0
+      const burst = list[Math.floor(rnd(3) * list.length)];
+      if (burst) for (let i = 0; i < BOLTS; i++) uTo.value[port * BOLTS + i].fromArray(burst, 1 + i * 3);
+    });
+  };
+  return mesh;
+}
+
 /* ---------- Lamp glows, drifting specks, fire ---------- */
 
 // Camera-facing quads: lamp halos, engine jets, fireflies, petals, chimney smoke,

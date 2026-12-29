@@ -3,7 +3,7 @@
 // springy jelly body.
 
 import {
-  CAUSTIC_SIZE, THREE, castMaterial, causticMaterial, clayMaterial, fallGeometry, fallMaterial, nearestMaterial, sharedUniforms, shieldGeometry, shieldMaterial, spriteCloud, waterGeometry, waterMaterial,
+  CAUSTIC_SIZE, THREE, boltCloud, castMaterial, causticMaterial, clayMaterial, fallGeometry, fallMaterial, nearestMaterial, sharedUniforms, shieldGeometry, shieldMaterial, spriteCloud, waterGeometry, waterMaterial,
 } from './materials.js';
 import { light as daylight } from './daylight.js';
 import { ShadeMap, prepareLeaves } from './sunlight.js';
@@ -258,6 +258,12 @@ export class DioramaStage {
       if (mode === 'fall' && world.petal) cloud.material.uniforms.uTint.value.set(...world.petal);
       cloud.renderOrder = 3;
       this.liveSpin.add(cloud);
+    }
+
+    if (world.shots) {
+      this.bolts = boltCloud(shared, world.shots, this.parts.plane.mesh.matrix);
+      this.bolts.renderOrder = 4;
+      this.liveSpin.add(this.bolts);
     }
 
     this.partMatrix = new THREE.Matrix4();
@@ -678,6 +684,7 @@ export class DioramaStage {
     const yaw = this.yaw + this.turn + Math.sin(this.swayPhase) * 0.14 * this.idleMix;
     this.spin.rotation.y = this.liveSpin.rotation.y = yaw;
     this.float(t);
+    this.bolts?.fire(t);
     this.placeCamera(this.fitDistance / this.zoomEased, this.fitTargetY, this.pitch);
     this.spin.updateMatrixWorld(true);
 
