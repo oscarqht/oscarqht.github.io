@@ -4,6 +4,7 @@
 import { DioramaStage, shelfSpot, supportsWebGL, reducedMotion } from './stage.js';
 import { WORLDS, loadWorld, loadSharpPaint } from './worlds.js';
 import { Room } from './room.js';
+import { prepareLeaves } from './sunlight.js';
 import { TimePanel } from './time-panel.js';
 
 const worlds = [];
@@ -12,19 +13,28 @@ const viewerStage = viewer?.querySelector('.viewer__stage');
 let current = -1;
 let animating = false;
 let opened = -1; // the world the viewer was opened on
-let shelfLight, viewerLight, timePanel;
+let shelfLight, viewerLight, timePanel, lighting;
 
 function boot() {
   if (!supportsWebGL() || !viewer) return;
+  // Start fetching ahead of a scroll, but only animate canvases that can
+  // reach the viewport (including the treetops above each card).
+  const nearby = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      const world = worlds.find((w) => w.host === entry.target);
+      world.near = entry.isIntersecting;
+    }
+    if (shelfLight) shelfLight.dirty = true;
+    loadNearby();
+  }, { rootMargin: '240px 0px' });
   const visibility = new IntersectionObserver((entries) => {
     for (const entry of entries) {
       const world = worlds.find((w) => w.host === entry.target);
       if (!world) continue;
       world.onScreen = entry.isIntersecting;
-      if (entry.isIntersecting) wake(world);
       if (world.stage && current !== world.index) world.stage.setVisible(entry.isIntersecting);
     }
-  }, { rootMargin: '240px 0px' });
+  }, { rootMargin: '0px 0px 128px' });
 
   document.querySelectorAll('.world[data-world]').forEach((el) => {
     const host = el.querySelector('.diorama');
@@ -39,6 +49,7 @@ function boot() {
       caption: el.querySelector('.world__caption p').textContent,
       href: el.querySelector('.project-link').href,
     });
+    nearby.observe(host);
     visibility.observe(host);
   });
   if (!worlds.length) return;
@@ -47,6 +58,7 @@ function boot() {
 
   timePanel = new TimePanel(document.body);
   shelfLight = lightUp({ parent: worlds[0].host, worlds });
+  lighting = prepareLeaves();
   if (shelfLight) {
     document.documentElement.classList.add('has-light');
     shelfLight.canvas.addEventListener('webglcontextlost', () => document.documentElement.classList.remove('has-light'));
@@ -80,10 +92,28 @@ function lightUp(options) {
   }
 }
 
+// Don't decode five sets of textures at once. An explicit viewer request
+// can still go straight to wake(), ahead of the remaining cards.
+let loading = 0;
+function loadNearby() {
+  if (current >= 0) return;
+  for (const world of worlds) {
+    if (loading >= 2) break;
+    if (!world.near || world.ready) continue;
+    loading++;
+    wake(world).finally(() => {
+      loading--;
+      loadNearby();
+    });
+  }
+}
+
 /** Load a world the first time it comes near the screen. */
 function wake(world) {
-  world.ready ??= loadWorld(world.slug).then((assets) => {
-    world.stage = new DioramaStage({ world: WORLDS[world.slug], assets });
+  world.ready ??= Promise.all([loadWorld(world.slug), lighting]).then(async ([assets]) => {
+    const stage = new DioramaStage({ world: WORLDS[world.slug], assets });
+    await stage.warm();
+    world.stage = stage;
     bring(world);
     return world;
   }).catch((error) => {
@@ -101,7 +131,8 @@ function bring(world) {
   putOnShelf(world);
   stage.setVisible(world.onScreen ?? true);
   stage.setSuspended(current >= 0);
-  stage.draw();
+  // Visible cards get their first draw in the shared animation loop.
+  if (!stage.visible && !stage.suspended) stage.draw();
   // Reveal the canvas once its first frame is on screen.
   requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('is-3d')));
   document.documentElement.classList.add('has-3d');
@@ -157,7 +188,6 @@ function putInViewer(world) {
   viewerStage.append(world.stage.canvas);
   world.stage.attach(viewerStage, 'viewer');
   world.stage.setVisible(true);
-  world.stage.draw();
 }
 
 // Fly the model between its spot on the shelf and where it is in the viewer.
@@ -193,7 +223,6 @@ async function openViewer(index) {
   putInViewer(world);
   viewerLight ??= lightUp({ parent: viewer.querySelector('.viewer__backdrop'), worlds, viewer: true });
   viewerLight?.setSuspended(false);
-  viewerLight?.draw();
   // The shelf stays lit behind, without the model that has just left it.
   shelfLight?.draw();
   shelfLight?.setSuspended(true);
@@ -213,7 +242,9 @@ async function closeViewer() {
   const { top, height } = world.host.getBoundingClientRect(), middle = top + height / 2;
   if (current !== opened && (middle < 0 || middle > window.innerHeight)) world.host.scrollIntoView({ block: 'center', behavior: 'instant' });
   // The hour may have changed since the shelf was last drawn.
-  for (const other of worlds) if (other !== world && other.onScreen) other.stage?.draw();
+  for (const other of worlds) {
+    if (other !== world && other.onScreen && other.stage?.needsDraw) other.stage.draw();
+  }
   shelfLight?.draw();
   viewer.classList.remove('is-open');
   world.el.classList.remove('is-away');
@@ -233,6 +264,7 @@ async function closeViewer() {
   });
   world.stage.poke(0.9);
   current = -1;
+  loadNearby();
   animating = false;
   world.host.focus({ preventScroll: true });
 }
@@ -246,7 +278,7 @@ async function step(direction) {
   animating = false;
   if (!ready || current < 0) return;
   putOnShelf(from);
-  from.stage.draw();
+  if (from.onScreen) from.stage.draw();
   from.stage.setSuspended(true);
   current = next.index;
   next.stage.setSuspended(false);

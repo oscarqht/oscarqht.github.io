@@ -6,7 +6,7 @@ import {
   CAUSTIC_SIZE, THREE, boltCloud, castMaterial, causticMaterial, clayMaterial, fallGeometry, fallMaterial, nearestMaterial, sharedUniforms, shieldGeometry, shieldMaterial, spriteCloud, waterGeometry, waterMaterial,
 } from './materials.js';
 import { light as daylight } from './daylight.js';
-import { ShadeMap, prepareLeaves } from './sunlight.js';
+import { ShadeMap } from './sunlight.js';
 
 const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 export const reducedMotion = () => motionQuery.matches;
@@ -34,6 +34,7 @@ const FRAME_POINTS = (() => {
   return points;
 })();
 
+let viewerFit;
 const LAYOUTS = {
   card: { maxDpr: 2 },
   // foot: share of the canvas height left below the base for its shadow.
@@ -74,25 +75,40 @@ export const surroundings = new Set();
 let rafId = 0;
 
 // On slower devices, draw fewer pixels rather than fewer frames.
-const pace = { last: 0, drawn: 0, slow: 0, scale: 1 };
+const pace = { last: 0, drawn: 0, slow: 0, fast: 0, scale: 1 };
+
+motionQuery.addEventListener('change', () => {
+  pace.scale = 1;
+  pace.slow = pace.fast = 0;
+  for (const stage of stages) stage.dirty = true;
+  for (const room of surroundings) room.dirty = true;
+});
 
 function keepPace(now) {
   const gap = now - pace.last;
   pace.last = now;
-  if (gap > 250 || now - pace.drawn > 120 || pace.scale <= 0.55) return;
+  if (reducedMotion() || gap > 250 || now - pace.drawn > 120) return;
   pace.slow = Math.max(0, pace.slow + (gap > 30 ? 1 : -0.6));
-  if (pace.slow < 45) return;
-  pace.slow = 0;
-  pace.scale *= 0.8;
-  for (const stage of stages) stage.resize();
+  // Recover a step after several seconds of headroom. A brief stall when
+  // loading a new model shouldn't leave the entire page blurry.
+  pace.fast = gap < 22 ? Math.min(4000, pace.fast + gap) : Math.max(0, pace.fast - 250);
+  if (pace.slow >= 30 && pace.scale > 0.55) pace.scale *= 0.8;
+  else if (pace.fast >= 4000 && pace.scale < 1) pace.scale = Math.min(1, pace.scale / 0.8);
+  else return;
+  pace.slow = pace.fast = 0;
+  for (const stage of stages) if (stage.visible && !stage.suspended) stage.resize();
 }
 
 export const sharpness = () => pace.scale;
 
+let lastIdleFrame = 0;
 function tick(now) {
   rafId = requestAnimationFrame(tick);
+  // Keep resting cards in sync so they don't take turns redrawing the room.
+  const idleFrame = now - lastIdleFrame >= 32;
+  if (idleFrame) lastIdleFrame = now;
   let drew = false;
-  for (const stage of stages) if (stage.frame(now)) drew = true;
+  for (const stage of stages) if (stage.frame(now, idleFrame)) drew = true;
   for (const around of surroundings) if (around.frame(now, drew)) drew = true;
   if (drew) pace.drawn = now;
   keepPace(now);
@@ -155,7 +171,6 @@ export class DioramaStage {
     this.zoomEased = 1;
     this.lastTouch = -Infinity;
     this.lastT = 0;
-    this.lastRender = 0;
     this.dirty = true;
     this.visible = true;
     this.suspended = false;
@@ -168,9 +183,6 @@ export class DioramaStage {
     this.height = 0;
     this.fitDistance = 20;
     this.fitTargetY = 1.5;
-
-    stages.add(this);
-    if (!rafId) rafId = requestAnimationFrame(tick);
   }
 
   /* ---------- Scene ---------- */
@@ -179,8 +191,7 @@ export class DioramaStage {
     const { world, renderer } = this;
     // Without water, the pool is an empty one far above the model.
     const [x0, x1, y0, y1, bed, level] = world.water ?? [0, 0, 0, 0, 98, 99];
-    prepareLeaves();
-    this.shade = new ShadeMap();
+    this.shade = new ShadeMap(renderer);
     const shared = this.shared = { ...sharedUniforms(), ...this.shade.uniforms };
     shared.uPool.value.set(x0, x1, -y1, -y0);
     shared.uDepths.value.set(bed, level);
@@ -210,6 +221,10 @@ export class DioramaStage {
     for (const part of Object.values(this.parts)) {
       part.mesh.matrixAutoUpdate = false;
     }
+    // Subdivision adds vertices for the shader but leaves the unbent surface
+    // used by the raycaster unchanged. Pick against the original triangles.
+    this.pick = new THREE.Mesh(this.parts.static.mesh.geometry.userData.coarse, this.clay);
+    this.pick.matrixWorld = this.parts.static.mesh.matrixWorld;
 
     this.lampLight = Math.min(0.09, (world.lamps ?? []).reduce((sum, lamp) => sum + lamp[3], 0) * 0.011);
     if (world.water) {
@@ -231,7 +246,9 @@ export class DioramaStage {
       this.liveSpin.add(water);
 
       // Where the waves gather the light that falls through them.
-      this.caustics = new THREE.WebGLRenderTarget(CAUSTIC_SIZE, CAUSTIC_SIZE, { type: THREE.HalfFloatType, depthBuffer: false });
+      this.caustics = new THREE.WebGLRenderTarget(CAUSTIC_SIZE, CAUSTIC_SIZE, {
+        format: this.shade.target.texture.format, type: THREE.HalfFloatType, depthBuffer: false,
+      });
       shared.tCaustics.value = this.caustics.texture;
       this.net = new THREE.Scene();
       const net = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 180, 180), causticMaterial(shared));
@@ -273,11 +290,25 @@ export class DioramaStage {
     this.corner = new THREE.Vector3();
   }
 
+  // Link programs while uploading the large maps. A single upload can take
+  // most of a frame, so give input and painting a turn between them.
+  async warm() {
+    const { renderer, camera } = this;
+    const programs = renderer.extensions.has('KHR_parallel_shader_compile')
+      ? [this.solid, this.live, this.net].filter(Boolean).map((scene) => renderer.compileAsync(scene, camera)) : [];
+    for (const map of ['tPaint', 'tSky', 'tLamps']) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      renderer.initTexture(this.clay.uniforms[map].value);
+    }
+    await Promise.all(programs);
+  }
+
   /** Swap in the sharper paint once it has loaded. */
   setPaint(image) {
     const next = textureFrom(image, { renderer: this.renderer });
     this.clay.uniforms.tPaint.value = next;
     this.paint.dispose();
+    this.paint.image.close();
     this.paint = next;
     this.dirty = true;
   }
@@ -316,6 +347,8 @@ export class DioramaStage {
 
   /** `beside` holds the hosts of the models to the left and to the right. */
   attach(host, mode, beside) {
+    stages.add(this);
+    if (!rafId) rafId = requestAnimationFrame(tick);
     this.host = host;
     this.beside = beside;
     this.bindPointer(host);
@@ -350,8 +383,8 @@ export class DioramaStage {
     this.size = size;
     this.width = w;
     this.height = h;
-    this.renderer.setPixelRatio(dpr);
-    this.renderer.setSize(cw, ch, false);
+    this.scale = pace.scale;
+    this.renderer.setDrawingBufferSize(cw, ch, dpr);
     const pw = Math.floor(cw * dpr), ph = Math.floor(ch * dpr);
     this.behind?.setSize(pw, ph);
     this.mirror?.setSize(Math.max(1, pw >> 1), Math.max(1, ph >> 1));
@@ -409,6 +442,17 @@ export class DioramaStage {
     cam.fov = layout.fov;
     cam.aspect = this.width / this.height;
     cam.updateProjectionMatrix();
+    // Every model fits the same outline. Reuse the search until the viewport changes shape.
+    if (viewerFit?.aspect !== cam.aspect) viewerFit = this.fitOutline(cam, layout);
+    this.fitDistance = viewerFit.distance;
+    this.fitTargetY = viewerFit.targetY;
+    // The opening animation needs spot() now. Draw the model and its light
+    // together on the next frame instead of also drawing inside the click.
+    this.placeCamera(this.fitDistance / this.zoomEased, this.fitTargetY, this.pitch);
+    this.shared.uTree.value.set(this.at.x, cam.aspect * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * this.fitDistance);
+  }
+
+  fitOutline(cam, layout) {
     const bottom = -1 + 2 * layout.foot;
     const top = 1 - 2 * layout.head;
     const side = 1 - 2 * layout.side;
@@ -443,10 +487,7 @@ export class DioramaStage {
         lo = distance;
       }
     }
-    this.fitDistance = best.distance;
-    this.fitTargetY = best.targetY;
-    // The tree fills the left of the window, wherever the model came from.
-    this.shared.uTree.value.set(this.at.x, (this.width / this.height) * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * best.distance);
+    return { ...best, aspect: cam.aspect };
   }
 
   /** Like shelfSpot, for wherever the model is drawn right now. */
@@ -517,7 +558,7 @@ export class DioramaStage {
     const at = new THREE.Vector2(((e.clientX - box.left) / box.width) * 2 - 1, 1 - ((e.clientY - box.top) / box.height) * 2);
     this.camera.updateMatrixWorld();
     this.ray.setFromCamera(at, this.camera);
-    const hit = this.ray.intersectObject(this.parts.static.mesh, false)[0];
+    const hit = this.ray.intersectObject(this.pick, false)[0];
     if (!hit) return;
     this.pressAt.copy(this.spin.worldToLocal(hit.point.clone()));
     this.pressDir.copy(this.ray.ray.direction).applyAxisAngle(this.camera.up, -this.spin.rotation.y);
@@ -609,17 +650,21 @@ export class DioramaStage {
 
   setSuspended(suspended) {
     this.suspended = suspended;
-    this.dirty = true;
+    if (!suspended) this.dirty = true;
+  }
+
+  get needsDraw() {
+    return this.dirty || this.drawnLight !== daylight.version;
   }
 
   /* ---------- Simulation and drawing ---------- */
 
-  frame(now) {
+  frame(now, idleFrame) {
     if (!this.visible || this.suspended || !this.width) {
       this.lastT = 0;
       return false;
     }
-    if (this.drawnLight !== daylight.version) this.dirty = true;
+    if (this.scale !== pace.scale) this.resize();
     const t = now / 1000;
     const dt = this.lastT ? Math.min(0.05, t - this.lastT) : 1 / 60;
     this.lastT = t;
@@ -636,13 +681,14 @@ export class DioramaStage {
     }
 
     const idle = !reduce && !this.dragging && t - this.lastTouch > 2.2 && this.yawVel === 0;
-    this.idleMix += ((idle ? 1 : 0) - this.idleMix) * (1 - Math.exp(-0.9 * dt));
-    this.swayPhase += dt * 0.5 * this.idleMix;
-
     if (reduce) {
+      this.idleMix = 0;
+      if (this.shared.uTime.value !== 0) this.dirty = true;
       this.lean = this.leanVel = this.twist = this.twistVel = this.nod = this.nodVel = 0;
       this.squash = this.squashVel = this.press = this.pressVel = 0;
     } else {
+      this.idleMix += ((idle ? 1 : 0) - this.idleMix) * (1 - Math.exp(-0.9 * dt));
+      this.swayPhase += dt * 0.5 * this.idleMix;
       // The top lags behind changes in spin, then wobbles back.
       const accel = this.yawVel - this.prevVel;
       const spring = (key, push, stiffness, damping, limit, rest = 0) => {
@@ -666,15 +712,16 @@ export class DioramaStage {
     this.pitch += (this.pitchTarget - this.pitch) * ease;
     this.zoomEased += (this.zoom - this.zoomEased) * ease;
 
-    const settled = !this.dragging && this.yawVel === 0
-      && Math.abs(this.leanVel) < 0.002 && Math.abs(this.twistVel) < 0.004 && Math.abs(this.pressVel) < 0.002 && Math.abs(this.nodVel) < 0.002 && Math.abs(this.squashVel) < 0.002
+    // The idle breathing itself reaches ~0.013 units/s. It shouldn't keep
+    // the model, its reflections and all the room shadows at drag speed.
+    const settled = !this.dragging && this.yawVel === 0 && Math.abs(this.squashVel) < (idle ? 0.02 : 0.002)
+      && Math.abs(this.leanVel) < 0.002 && Math.abs(this.twistVel) < 0.004 && Math.abs(this.pressVel) < 0.002 && Math.abs(this.nodVel) < 0.002
       && Math.abs(this.pitchTarget - this.pitch) < 0.0005 && Math.abs(this.zoom - this.zoomEased) < 0.0005;
-    if (settled && !this.dirty) {
+    if (settled && !this.needsDraw) {
       // Nothing to animate when motion is reduced; idle sway runs at ~30 fps.
-      if (reduce || now - this.lastRender < 32) return false;
+      if (reduce || !idleFrame) return false;
     }
     this.dirty = false;
-    this.lastRender = now;
     this.draw(reduce ? 0 : t);
     return true;
   }

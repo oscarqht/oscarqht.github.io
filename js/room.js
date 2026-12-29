@@ -5,7 +5,7 @@
 
 import { THREE, castMaterial } from './materials.js';
 import { light as daylight } from './daylight.js';
-import { SHADE, SUNLIGHT, ShadeMap, WALL_Z, WAVES, lightUniforms, prepareLeaves } from './sunlight.js';
+import { SHADE, SUNLIGHT, ShadeMap, WALL_Z, WAVES, lightUniforms } from './sunlight.js';
 import { placeOn, reducedMotion, sharpness, surroundings } from './stage.js';
 
 const MOST = 5; // models, and boards on a phone
@@ -13,6 +13,8 @@ const MOST = 5; // models, and boards on a phone
 // upper board, and from just above the models on the lower one, in units above
 // the middle of each view. Otherwise the pattern would kink where they meet.
 const BACK = 1.2, OVER = 4;
+// Move the light in whole strips, leaving at least one above and below the screen.
+const STRIP = 128;
 
 const FRAGMENT = /* glsl */ `
   uniform float uTime, uScale, uHeight, uHalf, uFloor;
@@ -126,7 +128,9 @@ const FRAGMENT = /* glsl */ `
       float c = p.z > ${(WALL_Z + 0.001).toFixed(3)} ? 0.5 - 0.5 * smoothstep(0.0, 2.2, p.z - ${WALL_Z.toFixed(1)}) : 0.5 + 0.5 * smoothstep(0.0, 2.2, p.y - level);
       nTop = nWall = normalize(mix(vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), c));
     } else {
-      dTop *= 1.0 - 0.22 * exp(-(top.z - ${WALL_Z.toFixed(1)}) * 1.3);
+      // Behind the wall the board has ended. Negative light there would
+      // feed pow() in sheet() even where the board has zero coverage.
+      dTop *= 1.0 - 0.22 * exp(-max(top.z - ${WALL_Z.toFixed(1)}, 0.0) * 1.3);
       float below = level - wall.y;
       if (below > 0.0) {
         // The board keeps the sun off the wall underneath.
@@ -169,10 +173,9 @@ export class Room {
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.autoClear = false;
     parent.append(this.canvas);
-    prepareLeaves();
 
     const many = (make) => Array.from({ length: MOST }, make);
-    this.shade = new ShadeMap();
+    this.shade = new ShadeMap(this.renderer);
     this.uniforms = {
       ...lightUniforms,
       uTree: { value: new THREE.Vector2(0, 8.7) },
@@ -204,6 +207,7 @@ export class Room {
     this.casting = new THREE.Scene();
     this.casts = new Map();
     this.camera = new THREE.PerspectiveCamera();
+    if (!viewer) this.renderer.compile(this.scene, this.camera);
     this.last = 0;
     this.dirty = true;
     this.suspended = false;
@@ -218,7 +222,7 @@ export class Room {
   frame(now, drew) {
     if (this.suspended) return false;
     // Only the part near the screen is drawn, so scrolling needs a new drawing.
-    const view = [window.scrollY, window.innerWidth, window.innerHeight].join();
+    const view = [Math.round(window.scrollY / STRIP), window.innerWidth, window.innerHeight].join();
     if (this.drawnLight !== daylight.version || this.view !== view) this.dirty = true;
     this.view = view;
     if (!drew && !this.dirty && (reducedMotion() || now - this.last < 32)) return false;
@@ -226,22 +230,25 @@ export class Room {
     return this.draw();
   }
 
-  // The canvas covers the whole page, or the whole window in the enlarged view.
+  // Keep the shader in page coordinates without allocating a page-high buffer.
   measure(stages) {
     const { canvas, renderer, uniforms: u } = this;
     const area = (this.viewer ? canvas.parentElement : document.querySelector('.page')).getBoundingClientRect();
     if (!area.width) return null;
     const home = canvas.parentElement.getBoundingClientRect();
     const scale = Math.min(window.devicePixelRatio || 1, 1.5) * sharpness();
-    const size = [area.left - home.left, area.top - home.top, area.width, area.height, scale].map((v) => Math.round(v * 100) / 100).join();
+    const tall = Math.min(area.height, window.innerHeight + STRIP * 3);
+    const offset = Math.max(0, Math.min(area.height - tall, (Math.round(-area.top / STRIP) - 1.5) * STRIP));
+    const size = [area.left - home.left, area.top - home.top, area.width, tall, scale].map((v) => Math.round(v * 100) / 100).join();
     if (size !== this.size) {
       this.size = size;
-      Object.assign(canvas.style, { left: `${area.left - home.left}px`, top: `${area.top - home.top}px`, width: `${area.width}px`, height: `${area.height}px` });
-      renderer.setSize(Math.round(area.width * scale), Math.round(area.height * scale), false);
+      Object.assign(canvas.style, { left: `${area.left - home.left}px`, width: `${area.width}px`, height: `${tall}px` });
+      renderer.setSize(Math.round(area.width * scale), Math.round(tall * scale), false);
       this.places = null;
     }
+    canvas.style.top = `${area.top - home.top + offset}px`;
     u.uScale.value = scale;
-    u.uHeight.value = renderer.domElement.height;
+    u.uHeight.value = renderer.domElement.height + offset * scale;
 
     if (this.viewer) {
       const stage = stages[0], box = stage.host.getBoundingClientRect(), { camera } = stage;
@@ -296,7 +303,10 @@ export class Room {
 
   draw(t = reducedMotion() ? 0 : performance.now() / 1000) {
     const { renderer, uniforms: u, casting } = this;
-    const stages = this.worlds.map((world) => world.stage).filter((stage) => stage && (stage.mode === 'viewer') === this.viewer);
+    // Include the neighbours just outside the screen: their shadows can still
+    // fall into view, even while the models themselves are paused.
+    const stages = this.worlds.filter((world) => this.viewer || world.near)
+      .map((world) => world.stage).filter((stage) => stage && (stage.mode === 'viewer') === this.viewer);
     if (this.viewer && !stages.length) return false;
     const area = this.measure(stages);
     if (!area) return false;
@@ -304,14 +314,17 @@ export class Room {
     casting.clear();
     const balls = [];
     stages.slice(0, MOST).forEach((stage, i) => {
-      if (!this.viewer) stage.at.y = this.places[this.worlds.findIndex((world) => world.stage === stage)].board.rise;
+      if (!this.viewer) {
+        const rise = this.places[this.worlds.findIndex((world) => world.stage === stage)].board.rise;
+        if (stage.at.y !== rise) stage.dirty = true;
+        stage.at.y = rise;
+      }
       const yaw = stage.spin.rotation.y, { at, shared } = stage;
       u.uModel.value[i].set(at.x, at.y, at.z, stage.lampLight);
       u.uTurn.value[i].set(Math.cos(yaw), Math.sin(yaw));
       u.uRound.value[i] = stage.world.round ? 2 : 0.15;
       u.uPools.value[i].copy(shared.uPool.value);
       u.uPoolDepths.value[i].copy(shared.uDepths.value);
-      if (!stage.visible) return;
       casting.add(this.caster(stage));
       balls.push([at.x, at.y + 1.75, at.z, 3.5]);
     });
@@ -321,18 +334,9 @@ export class Room {
     u.uTime.value = t;
     this.shade.render(renderer, casting, balls);
 
-    // Only the part of the page near the screen.
-    const scale = u.uScale.value, tall = renderer.domElement.height;
-    const from = Math.max(0, -area.top - 260), to = Math.min(area.height, window.innerHeight - area.top + 260);
+    // The sheet replaces every pixel of the buffer.
     renderer.setRenderTarget(null);
-    renderer.setScissorTest(false);
-    renderer.clear();
-    if (to > from) {
-      renderer.setScissor(0, Math.floor(tall - to * scale), renderer.domElement.width, Math.ceil((to - from) * scale));
-      renderer.setScissorTest(true);
-      renderer.render(this.scene, this.camera);
-      renderer.setScissorTest(false);
-    }
+    renderer.render(this.scene, this.camera);
     this.dirty = false;
     this.drawnLight = daylight.version;
     return true;
