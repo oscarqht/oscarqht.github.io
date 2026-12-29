@@ -52,6 +52,17 @@ export const WORLDS = {
       smoke: data.voxelume?.chimney ? Array.from({ length: 7 }, (_, i) => [...data.voxelume.chimney, 0.17, i / 7]) : [],
     },
   },
+  'revenge-of-the-sip': {
+    ...data['revenge-of-the-sip'],
+    round: true, // half a globe, and no water
+    hover: [0.028, 0.075, 0.04, 0.03],
+    sprites: {
+      // The lamps of the city, and Bardiche's drive.
+      glow: [...glows('revenge-of-the-sip', 0.3), [0.44, 2.87, -2.14, 0.34, 0.6]],
+      // Sirocco's four engines.
+      jet: [[0.0, 2.15, 1.11], [0.03, 1.94, 1.03], [0.06, 2.31, 0.68], [0.09, 2.1, 0.61]].map(([x, y, z], i) => [x, y, z, 0.17, i * 0.29]),
+    },
+  },
 };
 
 // Fetch and read a file, trying again if the connection drops part-way.
@@ -162,7 +173,8 @@ async function model(url) {
 
 export async function loadWorld(slug) {
   const file = (name) => new URL(`${slug}${name}`, BASE).href;
-  const [parts, paint, sky, lamps, surface] = await Promise.all([model(file('.glb')), ...['paint', 'sky', 'lamps', 'surface'].map((name) => picture(file(`-${name}.webp`)))]);
+  const pictures = ['paint', 'sky', 'lamps', ...(WORLDS[slug].water ? ['surface'] : [])];
+  const [parts, paint, sky, lamps, surface] = await Promise.all([model(file('.glb')), ...pictures.map((name) => picture(file(`-${name}.webp`)))]);
   return { parts, paint, sky, lamps, surface };
 }
 

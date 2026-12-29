@@ -2,17 +2,18 @@
 
 **A shelf of tiny worlds** is Oscar's personal project portfolio, published with GitHub Pages.
 
-Each project is a small clay-like model, and all three stand together on one wooden shelf. Drag one to turn it: the body lags behind, twists and wobbles like jelly. Click or tap it to open a larger view with tilt and zoom.
+Each project is a small clay-like model on one of two wooden shelves. Drag one to turn it: the body lags behind, twists and wobbles like jelly. Click or tap it to open a larger view with tilt and zoom.
 
 | Project | Diorama | Repository |
 | --- | --- | --- |
 | Captain Kopi | Marina Bay: the captain waving in front of his kopi stall, the Merlion spouting into the bay, a seaplane on clear water, shophouses and Marina Bay Sands | [oscarqht/captain-kopi](https://github.com/oscarqht/captain-kopi) |
 | Little Wander | Mossy forest: the small purple triangle on a lantern-lit path, with a footbridge, a waterfall, a round door and a pond | [oscarqht/little-wander](https://github.com/oscarqht/little-wander) |
 | Voxelume | Voxelume's own Sakura Cottage schematic, rebuilt in clay blocks | [oscarqht/voxelume](https://github.com/oscarqht/voxelume) |
+| Captain Kopi: Revenge of the Sip | The Serious edition: Sirocco banks past the armoured warship Bardiche, above half a globe of the city planet Tessera, covered in ring cities and golden roads | [oscarqht/Revenge-of-the-Sip](https://github.com/oscarqht/Revenge-of-the-Sip) |
 
 ## Screenshots
 
-![All three dioramas on the shared shelf in morning light](assets/screenshots/shelf-morning.jpg)
+![Three dioramas on the upper shelf and Captain Kopi: Revenge of the Sip on the lower one, in morning light](assets/screenshots/shelf-morning.jpg)
 
 | Sunset | Moonlight |
 | --- | --- |
@@ -21,6 +22,10 @@ Each project is a small clay-like model, and all three stand together on one woo
 | Captain Kopi close-up | Little Wander close-up |
 | --- | --- |
 | ![The Captain Kopi viewer in daylight, with ripples across Marina Bay](assets/screenshots/captain-kopi-viewer.jpg) | ![The Little Wander viewer under moonlight, with lanterns along the forest path](assets/screenshots/little-wander-viewer.jpg) |
+
+| Captain Kopi: Revenge of the Sip close-up |
+| --- |
+| ![The Revenge of the Sip viewer in daylight, with Sirocco banking past Bardiche above Tessera](assets/screenshots/revenge-of-the-sip-viewer.jpg) |
 
 ### Phone layout
 
@@ -32,7 +37,8 @@ Each project is a small clay-like model, and all three stand together on one woo
 - **Sun and moon:** drawn live. The light passes a window and a dense tree on the left on its way in, so leaf and window shadows drift over the wall, the wood and the models in one unbroken pattern, with misty beams between the leaves. Every model casts a real shadow.
 - **Time of day:** the round button at the top right opens a slider that runs from dawn through noon and sunset to moonlight. The page remembers the choice. At night the lamps come up and the lettering turns light.
 - **Water:** one set of waves does everything. It bends the view of what is underneath, gathers the sunlight into moving lines on the bed, tints it with the distance travelled, throws ripples back onto nearby walls, and mirrors the scenery and the sunlit wall. Light that crosses a pool lands on the shelf tinted.
-- **One shelf:** a single camera looks at the whole shelf, and each model is drawn through its own window onto that view. `styles.css` holds the camera and each model's place; it draws the wood, and `js/stage.js` and `js/room.js` read the same numbers to place the models and the light. Phones give each model its own short shelf.
+- **Shelves:** a single camera looks at a whole shelf, and each model is drawn through its own window onto that view. Three models share the upper shelf; the fourth has the lower one to itself. `styles.css` holds the camera and each model's place; it draws the wood, and `js/stage.js` and `js/room.js` read the same numbers to place the models and the light. Phones give each model its own short shelf.
+- **Scrolling:** the shelves keep their size and the page scrolls when they don't fit. The light is drawn onto the page itself, so windows, leaves and shadows stay on the wall and the wood. Between two shelves the pattern on the wall runs on without a seam.
 - **Jelly:** every material shares one vertex shader that leans, twists, squashes and dents the model.
 - **Keyboard:** Tab to a diorama, use ←/→ to turn it, and Enter to open it. In the larger view, ↑/↓ tilt it and Esc returns to the page.
 - **Reduced motion:** with `prefers-reduced-motion`, the sway, wobble and spin momentum are off, and the water, the leaves and their shadows stand still.
@@ -57,6 +63,7 @@ assets/worlds/                Per world: model (.glb), paint (2K and 4K), room l
 assets/dioramas/*.webp        Still images used as the fallback (`-shelf`: as seen on the shared shelf)
 assets/fonts/                 Klee One (latin, SIL OFL)
 tools/blender/                The scenes, shared modelling kit, preview and bake scripts
+tools/blender/*-models.mjs    Copy models out of the games, for the scenes that use them
 tools/pack.py                 Turns bakes into the files in assets/worlds
 ```
 
@@ -84,15 +91,21 @@ blender -b -P tools/blender/bake.py -- captain_kopi bakes 4096 80      # full ba
 python tools/pack.py bakes                                             # writes assets/worlds and js/world-data.js
 ```
 
-1. Add `tools/blender/<name>.py` with a `build()` that returns a `World`. Keep the base inside x and y from −2 to 2, about 4 tall at most, with water in the front right corner.
+1. Add `tools/blender/<name>.py` with a `build()` that returns a `World`. Keep the base inside x and y from −2 to 2, about 4 tall at most. Water usually goes in the front right corner; set `w.water` to `None` to do without. For a round base, add `round: true` in `js/worlds.js`.
 2. Set `w.detail` above 1 around small shapes that need a sharper texture, and below 1 for large plain ones.
 3. Bake and pack it, then describe its live details in `js/worlds.js`.
-4. Copy one `<li class="world">` block in `index.html`, then give the new model its `--x` and `--z` in `styles.css` and widen the shelf there (`--u`, `--half`, `--fit` and the grid columns). For the stills, run `window.__tinyWorlds[i].stage.capture()` in the browser console, once at phone width and once at desktop width, and save the results as `<name>.webp` and `<name>-shelf.webp` in `assets/dioramas/`.
+4. Copy one `<li class="world">` block in `index.html`, then give the new model its `--x` and `--z` in `styles.css`. A model on the lower shelf also needs its own grid column there, and only the first model on a shelf draws the board. Raise `MOST` in `js/room.js` to the number of models, and add the name to the lists in `tools/pack.py`. For the stills, run `window.__tinyWorlds[i].stage.capture()` in the browser console, once at phone width and once at desktop width, and save the results as `<name>.webp` and `<name>-shelf.webp` in `assets/dioramas/`.
 
 The captain and the Merlion are the game's own models. To copy them again after they change in [captain-kopi](https://github.com/oscarqht/captain-kopi), run `npm install` in that checkout, then:
 
 ```sh
 node tools/blender/captain-kopi-models.mjs ../captain-kopi    # writes captain-kopi-models.json.gz
+```
+
+Sirocco and Bardiche come from [Revenge-of-the-Sip](https://github.com/oscarqht/Revenge-of-the-Sip) in the same way. The script leaves out the small machinery on their hulls, which would only be noise at this size:
+
+```sh
+node tools/blender/revenge-of-the-sip-models.mjs ../Revenge-of-the-Sip    # writes revenge-of-the-sip-models.json.gz
 ```
 
 ## Updating three.js

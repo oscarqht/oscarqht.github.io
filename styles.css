@@ -1,5 +1,5 @@
 /* A shelf of tiny worlds: warm paper, brown pencil lettering, soft models
-   standing together on one wooden shelf. */
+   standing on wooden shelves. */
 
 @font-face {
   font-family: "Klee One";
@@ -164,7 +164,7 @@ main {
   align-content: center;
 }
 
-/* One camera looks at the whole shelf. js/stage.js reads these numbers to draw
+/* One camera looks at each shelf. js/stage.js reads these numbers to draw
    the models, and the wood and shadows below are placed with them too, so
    everything stands on the same board. Lengths are in model units (a base is
    4 units wide); --u is the size of one unit on screen.
@@ -190,7 +190,9 @@ main {
 
 .world { --x: 0; --z: -1.1; --layer: 2; }
 .world:first-child { --x: -5.5; --z: 0; --layer: 3; }
-.world:last-child { --x: 5.5; --z: 0; --layer: 3; }
+.world:nth-child(3) { --x: 5.5; --z: 0; --layer: 3; }
+/* The fourth has the lower shelf to itself. */
+.world:nth-child(4) { --z: 0; grid-column: 1 / -1; }
 
 .world {
   display: flex;
@@ -252,7 +254,7 @@ main {
   transform: var(--camera) translate3d(0, calc((var(--aim) + 0.17) * var(--u)), calc(3.3 * var(--u)));
 }
 
-/* The shadows lie flat on the wood, under all three models. The transform is
+/* The shadows lie flat on the wood, under the models. The transform is
    the shelf camera's; js/stage.js turns --yaw along with the model. Through that
    camera the back of the board looks 0.868 times its length and the front 1.079
    times, so this outline keeps the shadows on the wood. */
@@ -358,6 +360,7 @@ h2 {
   font-size: clamp(1.45rem, 1.15rem + 0.95vw, 1.95rem);
   font-weight: 600;
   line-height: 1.2;
+  text-wrap: balance;
 }
 
 .world__caption p,
@@ -467,7 +470,7 @@ h2 {
   grid-template-columns: auto 1fr auto;
   align-items: center;
   gap: 0.75rem;
-  width: min(34rem, calc(100vw - 1.75rem));
+  width: min(41.5rem, calc(100vw - 1.75rem)); /* the longest title fits on one line */
   padding: 0.9rem 0.9rem 0.8rem;
   border: 1.5px solid var(--line);
   border-radius: 1.6rem;
@@ -508,7 +511,8 @@ h2 {
 
 .viewer__nav svg { width: 1.2rem; height: 1.2rem; }
 
-.viewer-open body { overflow: hidden; }
+/* js/main.js measures the scrollbar, so the shelves behind never shift. */
+.viewer-open body { overflow: hidden; padding-right: var(--scrollbar, 0); }
 
 /* ---------- Time of day ---------- */
 
@@ -659,15 +663,17 @@ h2 {
 @media (min-width: 760px) {
   /* The board is 1.138 times as wide as this list, and its ends line up with the
      headline and the GitHub button. On short, wide screens it is smaller, so
-     the captions stay in view. */
+     a shelf and its captions fit in view; the page scrolls to the next. */
   .worlds {
     --fit: calc(100% / 1.138);
     justify-self: center;
     width: clamp(min(var(--fit), 44rem), (100svh - 19.5rem) * 2.2, var(--fit));
   }
-  /* All three stand on one board, so only the first draws it. */
-  .world + .world .diorama::before,
-  .world + .world .diorama::after { content: none; }
+  /* The first three stand on one board, so only the first draws it. */
+  .world:is(:nth-child(2), :nth-child(3)) .diorama::before,
+  .world:is(:nth-child(2), :nth-child(3)) .diorama::after { content: none; }
+  .world:nth-child(4) { margin-top: calc(0.6 * var(--u)); }
+  .world:nth-child(4) .world__caption { max-width: none; }
 }
 
 @media (max-width: 759px) {
@@ -682,8 +688,9 @@ h2 {
   .world:nth-child(n) { --x: 0; --z: 0; }
   .viewer__stage {
     --above: 4rem;
-    --below: 11rem;
+    --below: 13.5rem; /* room for a title on two lines */
   }
+  .viewer__card h2 { font-size: min(1.45rem, 5.9vw); }
 }
 
 @media (prefers-reduced-motion: reduce) {

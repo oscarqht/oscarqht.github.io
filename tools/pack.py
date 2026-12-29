@@ -10,7 +10,7 @@ import sys
 import numpy as np
 from PIL import Image
 
-src, names = sys.argv[1], sys.argv[2:] or ['captain_kopi', 'little_wander', 'voxelume']
+src, names = sys.argv[1], sys.argv[2:] or ['captain_kopi', 'little_wander', 'voxelume', 'revenge_of_the_sip']
 out = os.path.join(os.path.dirname(__file__), '..', 'assets', 'worlds')
 os.makedirs(out, exist_ok=True)
 
@@ -49,9 +49,11 @@ for name in names:
     tint = np.array([.60, .40, .23]) * (1 - a) + np.array([.33, .20, .15]) * a
     Image.fromarray((np.concatenate([tint, a], -1) * 255 + .5).astype(np.uint8), 'RGBA').save(f'{out}/{slug}-shadow.webp', quality=90, method=6)
 
-    s = np.load(f'{src}/{name}-surface.npy')[..., :3].astype(np.float32)
-    s = s / np.percentile(s.mean(-1), 97)
-    Image.fromarray((srgb(np.clip(s, 0, 1)) * 255 + .5).astype(np.uint8)).resize((256, 256), Image.LANCZOS).save(f'{out}/{slug}-surface.webp', quality=88, method=6)
+    # Room light on the water, where there is any.
+    if os.path.exists(f'{src}/{name}-surface.npy'):
+        s = np.load(f'{src}/{name}-surface.npy')[..., :3].astype(np.float32)
+        s = s / np.percentile(s.mean(-1), 97)
+        Image.fromarray((srgb(np.clip(s, 0, 1)) * 255 + .5).astype(np.uint8)).resize((256, 256), Image.LANCZOS).save(f'{out}/{slug}-surface.webp', quality=88, method=6)
     subprocess.run(['gltf-transform', 'meshopt', f'{src}/{name}.glb', f'{out}/{slug}.glb', '--level', 'high',
                     '--quantize-position', '14', '--quantize-normal', '8', '--quantize-texcoord', '16'], check=True, stdout=subprocess.DEVNULL)
     print(name, {f: os.path.getsize(f'{out}/{f}') // 1024 for f in sorted(os.listdir(out)) if f.startswith(slug)})
@@ -60,6 +62,6 @@ for name in names:
 # Worlds without a fresh bake keep what they had.
 path = os.path.join(os.path.dirname(__file__), '..', 'js', 'world-data.js')
 data = json.loads(open(path).read().split('export default ')[1].rstrip(';\n')) if os.path.exists(path) else {}
-data.update({n.replace('_', '-'): json.load(open(f'{src}/{n}.json')) for n in ('captain_kopi', 'little_wander', 'voxelume') if os.path.exists(f'{src}/{n}.json')})
+data.update({n.replace('_', '-'): json.load(open(f'{src}/{n}.json')) for n in ('captain_kopi', 'little_wander', 'voxelume', 'revenge_of_the_sip') if os.path.exists(f'{src}/{n}.json')})
 with open(path, 'w') as f:
     f.write('// Written by tools/pack.py from the Blender scenes.\nexport default ' + json.dumps(data, indent=1, separators=(',', ':')).replace('\n   ', '').replace('\n  ]', ']') + ';\n')

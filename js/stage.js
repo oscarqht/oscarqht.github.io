@@ -21,7 +21,7 @@ export function supportsWebGL() {
 }
 
 // In the enlarged view every diorama is framed against the same outline (a
-// 4 x 4 base plus the tallest scenery), so all three appear at the same scale.
+// 4 x 4 base plus the tallest scenery), so all of them appear at the same scale.
 const FRAME_POINTS = (() => {
   const rings = [[0, 2.8], [1.2, 2.8], [2.7, 2.55], [3.35, 2.3], [3.95, 1.35]];
   const points = [];
@@ -40,7 +40,7 @@ const LAYOUTS = {
   viewer: { fov: 22, pitch: 0.55, foot: 0.09, head: 0.05, side: 0.04, maxDpr: 2, zoom: [0.8, 2.4], pitchRange: [0.16, 1.15] },
 };
 
-// On the shelf all models are seen by one camera, each through its own window.
+// All models on a shelf are seen by one camera, each through its own window.
 // styles.css says where the camera is and where each model stands, because it
 // draws the shelf and the shadows from the same numbers.
 export function placeOn(host) {
@@ -177,7 +177,8 @@ export class DioramaStage {
 
   build({ parts, paint, sky, lamps, surface }) {
     const { world, renderer } = this;
-    const [x0, x1, y0, y1, bed, level] = world.water;
+    // Without water, the pool is an empty one far above the model.
+    const [x0, x1, y0, y1, bed, level] = world.water ?? [0, 0, 0, 0, 98, 99];
     prepareLeaves();
     this.shade = new ShadeMap();
     const shared = this.shared = { ...sharedUniforms(), ...this.shade.uniforms };
@@ -210,31 +211,33 @@ export class DioramaStage {
       part.mesh.matrixAutoUpdate = false;
     }
 
-    const depth = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType);
-    this.behind = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthTexture: depth });
-    this.mirror = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
-
-    const water = new THREE.Mesh(waterGeometry(world.water, world.corner ?? 0.2), waterMaterial(shared, {
-      behind: this.behind.texture,
-      depth,
-      mirror: this.mirror.texture,
-      light: textureFrom(surface, { renderer, mips: false }),
-      tint: world.tint,
-    }));
-    water.frustumCulled = false;
-    water.renderOrder = 1;
-    this.water = water;
-    this.liveSpin.add(water);
-    this.level = level;
     this.lampLight = Math.min(0.09, (world.lamps ?? []).reduce((sum, lamp) => sum + lamp[3], 0) * 0.011);
+    if (world.water) {
+      this.level = level;
+      const depth = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType);
+      this.behind = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthTexture: depth });
+      this.mirror = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
 
-    // Where the waves gather the light that falls through them.
-    this.caustics = new THREE.WebGLRenderTarget(CAUSTIC_SIZE, CAUSTIC_SIZE, { type: THREE.HalfFloatType, depthBuffer: false });
-    shared.tCaustics.value = this.caustics.texture;
-    this.net = new THREE.Scene();
-    const net = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 180, 180), causticMaterial(shared));
-    net.frustumCulled = false;
-    this.net.add(net);
+      const water = new THREE.Mesh(waterGeometry(world.water, world.corner ?? 0.2), waterMaterial(shared, {
+        behind: this.behind.texture,
+        depth,
+        mirror: this.mirror.texture,
+        light: textureFrom(surface, { renderer, mips: false }),
+        tint: world.tint,
+      }));
+      water.frustumCulled = false;
+      water.renderOrder = 1;
+      this.water = water;
+      this.liveSpin.add(water);
+
+      // Where the waves gather the light that falls through them.
+      this.caustics = new THREE.WebGLRenderTarget(CAUSTIC_SIZE, CAUSTIC_SIZE, { type: THREE.HalfFloatType, depthBuffer: false });
+      shared.tCaustics.value = this.caustics.texture;
+      this.net = new THREE.Scene();
+      const net = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 180, 180), causticMaterial(shared));
+      net.frustumCulled = false;
+      this.net.add(net);
+    }
 
     if (world.fall) {
       const geo = fallGeometry(world.fall.points, world.fall.width, world.fall.round);
@@ -267,7 +270,8 @@ export class DioramaStage {
     this.dirty = true;
   }
 
-  // Boats and pads ride the swell; the propeller idles.
+  // Boats and pads ride the swell; the propeller idles. `hover` gives a plane in
+  // the air wider swings: how far it rises, rolls, turns and pitches.
   float(t) {
     const { m1, m2, partMatrix } = this;
     const place = (part, pivot, dy, rx, ry, rz) => {
@@ -279,7 +283,8 @@ export class DioramaStage {
     };
     const { plane, prop, boat, pads } = this.parts;
     if (plane) {
-      place(plane, plane.pivot, Math.sin(t * 1.15) * 0.016, Math.sin(t * 0.9) * 0.02, Math.sin(t * 0.37) * 0.03, Math.sin(t * 1.1 + 1) * 0.016);
+      const [rise, roll, yaw, pitch] = this.world.hover ?? [0.016, 0.02, 0.03, 0.016];
+      place(plane, plane.pivot, Math.sin(t * 1.15) * rise, Math.sin(t * 0.9) * roll, Math.sin(t * 0.37) * yaw, Math.sin(t * 1.1 + 1) * pitch);
     }
     if (prop) {
       const [[px, py, pz], deg, off] = this.world.prop;
@@ -336,8 +341,8 @@ export class DioramaStage {
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(cw, ch, false);
     const pw = Math.floor(cw * dpr), ph = Math.floor(ch * dpr);
-    this.behind.setSize(pw, ph);
-    this.mirror.setSize(Math.max(1, pw >> 1), Math.max(1, ph >> 1));
+    this.behind?.setSize(pw, ph);
+    this.mirror?.setSize(Math.max(1, pw >> 1), Math.max(1, ph >> 1));
     if (this.mode === 'card') this.stand();
     else this.fit();
     // The camera looks at the middle of the shelf, which may be beside the host.
@@ -368,10 +373,12 @@ export class DioramaStage {
     this.at.x = place.x;
     this.at.z = place.z;
     this.shared.uTree.value.set(0, place.half);
-    // Whoever stands between it and the sun keeps some of the light off it.
+    // Whoever stands between it and the sun on the same board keeps some of the
+    // light off it.
+    const level = this.host.getBoundingClientRect().top;
     this.shades = (this.beside ?? []).map((host) => {
-      const next = host && placeOn(host);
-      return next && next.x !== place.x ? [next.x - place.x, next.z - place.z, 2.5, 2.6] : [0, 0, 0, 0];
+      const next = host && Math.abs(host.getBoundingClientRect().top - level) < 4 && placeOn(host);
+      return next ? [next.x - place.x, next.z - place.z, 2.5, 2.6] : [0, 0, 0, 0];
     });
     this.turn = 0;
   }
@@ -682,15 +689,28 @@ export class DioramaStage {
     const dir = shared.uPokeDir.value;
     dir.set(this.pressDir.x * c + this.pressDir.z * s, this.pressDir.y, -this.pressDir.x * s + this.pressDir.z * c);
 
+    this.solid.overrideMaterial = this.cast;
+    this.shade.render(renderer, this.solid, [[0, 1.75, 0, 3.5]]);
+    this.solid.overrideMaterial = null;
+    if (this.water) this.lookThroughWater(yaw);
+
+    shared.uScreen.value = 1;
+    renderer.setRenderTarget(null);
+    renderer.clear();
+    this.drawClay();
+    renderer.render(this.live, camera);
+  }
+
+  // What the water needs before it can be drawn: the light its waves gather, the
+  // scenery mirrored in it, and the view of what stands behind it.
+  lookThroughWater(yaw) {
+    const { renderer, camera, shared } = this;
     const wu = this.water.material.uniforms;
     wu.uRes.value.set(this.behind.width, this.behind.height);
     wu.uClip.value.set(camera.near, camera.far);
     const lens = camera.projectionMatrix.elements;
     wu.uLens.value.set(lens[0], lens[5], lens[8], lens[9]);
 
-    this.solid.overrideMaterial = this.cast;
-    this.shade.render(renderer, this.solid, [[0, 1.75, 0, 3.5]]);
-    this.solid.overrideMaterial = null;
     renderer.setRenderTarget(this.caustics);
     renderer.clear();
     renderer.render(this.net, camera);
@@ -708,12 +728,6 @@ export class DioramaStage {
     renderer.setRenderTarget(this.behind);
     renderer.clear();
     this.drawClay();
-
-    shared.uScreen.value = 1;
-    renderer.setRenderTarget(null);
-    renderer.clear();
-    this.drawClay();
-    renderer.render(this.live, camera);
   }
 
   drawClay() {

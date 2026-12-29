@@ -295,23 +295,24 @@ sc.cycles.use_denoising = True
 sc.cycles.samples = max(256, SAMPLES)
 bake([table], 512, 'table')
 
-# Room light falling on the water surface.
-shine(sky=True)
-x0, x1, y0, y1, z0, z1 = w.water
-me = bpy.data.meshes.new('surface')
-me.from_pydata([(x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)], [], [(0, 1, 2, 3)])
-me.uv_layers.new(name='UVMap')
-for i, q in enumerate([(0, 0), (1, 0), (1, 1), (0, 1)]):
-    me.uv_layers[0].data[i].uv = q
-surf = bpy.data.objects.new('surface', me)
-sc.collection.objects.link(surf)
-m = bpy.data.materials.new('surface')
-m.use_nodes = True
-m.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (.8, .8, .8, 1)
-m.node_tree.nodes['Principled BSDF'].inputs['Specular IOR Level'].default_value = 0
-me.materials.append(m)
-bake([surf], 512, 'surface')
-bpy.data.objects.remove(surf)
+# Room light falling on the water surface, where there is any.
+if w.water:
+    shine(sky=True)
+    x0, x1, y0, y1, z0, z1 = w.water
+    me = bpy.data.meshes.new('surface')
+    me.from_pydata([(x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)], [], [(0, 1, 2, 3)])
+    me.uv_layers.new(name='UVMap')
+    for i, q in enumerate([(0, 0), (1, 0), (1, 1), (0, 1)]):
+        me.uv_layers[0].data[i].uv = q
+    surf = bpy.data.objects.new('surface', me)
+    sc.collection.objects.link(surf)
+    m = bpy.data.materials.new('surface')
+    m.use_nodes = True
+    m.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (.8, .8, .8, 1)
+    m.node_tree.nodes['Principled BSDF'].inputs['Specular IOR Level'].default_value = 0
+    me.materials.append(m)
+    bake([surf], 512, 'surface')
+    bpy.data.objects.remove(surf)
 
 # Export the meshes, one node per part, without materials.
 bpy.ops.object.select_all(action='DESELECT')
