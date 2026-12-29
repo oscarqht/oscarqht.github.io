@@ -474,9 +474,13 @@ def lantern(w, loc, s=1.0, frame=None, glass=None):
 
 # ---------------------------------------------------------------- studio
 
+SKY = (0.84, 0.78, 0.90, 1), 0.78
+FILL = (1.0, 0.84, 0.80), 0.75
+
+
 def studio(w, samples=64):
-    """Late-afternoon key light from the left, a cool plum fill, and a
-    cream table that bounces warm light back up."""
+    """Morning sun from the front left, a cool plum fill, and a cream table
+    that bounces warm light back up."""
     sc = bpy.context.scene
     sc.render.engine = 'CYCLES'
     prefs = bpy.context.preferences.addons['cycles'].preferences
@@ -494,16 +498,17 @@ def studio(w, samples=64):
     sc.world = wd
     wd.use_nodes = True
     bg = wd.node_tree.nodes.get('Background') or wd.node_tree.nodes.new('ShaderNodeBackground')
-    bg.inputs[0].default_value = (0.84, 0.78, 0.90, 1)
-    bg.inputs[1].default_value = 0.78
+    bg.inputs[0].default_value, bg.inputs[1].default_value = SKY
     sun = bpy.data.lights.new('key', 'SUN')
     sun.energy, sun.angle, sun.color = 3.15, 0.32, (1.0, 0.86, 0.68)
     so = bpy.data.objects.new('key', sun)
-    so.rotation_euler = Vector((0.74, 0.42, -1.05)).to_track_quat('-Z', 'Y').to_euler()
+    # Where the page's sun stands at half past nine, for a model at rest.
+    so.rotation_euler = Vector((0.086, 0.761, -0.643)).to_track_quat('-Z', 'Y').to_euler()
     sc.collection.objects.link(so)
     # A wide, weak glow from the viewer's side keeps the shade colourful.
     fill = bpy.data.lights.new('fill', 'SUN')
-    fill.energy, fill.angle, fill.color = 0.75, 1.4, (1.0, 0.84, 0.80)
+    fill.color, fill.energy = FILL
+    fill.angle = 1.4
     fo = bpy.data.objects.new('fill', fill)
     fo.rotation_euler = Vector((-0.75, 0.55, -0.5)).to_track_quat('-Z', 'Y').to_euler()
     sc.collection.objects.link(fo)

@@ -1,9 +1,12 @@
-// One interactive diorama: a baked world on its own canvas, live water that
-// refracts and mirrors it, drag-to-turn controls and a springy jelly body.
+// One interactive diorama: a model on its own canvas in live sun or moonlight,
+// water that refracts, focuses and mirrors it, drag-to-turn controls and a
+// springy jelly body.
 
 import {
-  THREE, bakedMaterial, fallGeometry, fallMaterial, shadowMaterial, sharedUniforms, spriteCloud, waterGeometry, waterMaterial,
+  CAUSTIC_SIZE, THREE, castMaterial, causticMaterial, clayMaterial, fallGeometry, fallMaterial, nearestMaterial, sharedUniforms, spriteCloud, waterGeometry, waterMaterial,
 } from './materials.js';
+import { light as daylight } from './daylight.js';
+import { ShadeMap, prepareLeaves } from './sunlight.js';
 
 const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 export const reducedMotion = () => motionQuery.matches;
@@ -40,10 +43,10 @@ const LAYOUTS = {
 // On the shelf all models are seen by one camera, each through its own window.
 // styles.css says where the camera is and where each model stands, because it
 // draws the shelf and the shadows from the same numbers.
-function placeOn(host) {
+export function placeOn(host) {
   const css = getComputedStyle(host);
   const place = {};
-  for (const name of ['x', 'z', 'span', 'away', 'aim', 'tilt']) place[name] = parseFloat(css.getPropertyValue(`--${name}`));
+  for (const name of ['x', 'z', 'span', 'half', 'away', 'aim', 'tilt']) place[name] = parseFloat(css.getPropertyValue(`--${name}`));
   place.unit = host.clientWidth / place.span;
   return place;
 }
@@ -66,6 +69,8 @@ export function shelfSpot(host) {
 
 const clamp = THREE.MathUtils.clamp;
 const stages = new Set();
+/** Drawings around the models, brought up to date after them (room.js). */
+export const surroundings = new Set();
 let rafId = 0;
 
 // On slower devices, draw fewer pixels rather than fewer frames.
@@ -82,9 +87,14 @@ function keepPace(now) {
   for (const stage of stages) stage.resize();
 }
 
+export const sharpness = () => pace.scale;
+
 function tick(now) {
   rafId = requestAnimationFrame(tick);
-  for (const stage of stages) if (stage.frame(now)) pace.drawn = now;
+  let drew = false;
+  for (const stage of stages) if (stage.frame(now)) drew = true;
+  for (const around of surroundings) if (around.frame(now, drew)) drew = true;
+  if (drew) pace.drawn = now;
   keepPace(now);
 }
 
@@ -165,16 +175,20 @@ export class DioramaStage {
 
   /* ---------- Scene ---------- */
 
-  build({ parts, light, shadow, surface }) {
+  build({ parts, paint, sky, lamps, surface }) {
     const { world, renderer } = this;
-    const level = world.water[5];
-    const shared = this.shared = sharedUniforms();
-    this.localKey = new THREE.Vector3(-0.74, 1.05, 0.42).normalize();
-    shared.uSun.value.copy(this.localKey).applyAxisAngle(this.camera.up, this.restYaw);
-    this.lightMap = textureFrom(light, { renderer });
+    const [x0, x1, y0, y1, bed, level] = world.water;
+    prepareLeaves();
+    this.shade = new ShadeMap();
+    const shared = this.shared = { ...sharedUniforms(), ...this.shade.uniforms };
+    shared.uPool.value.set(x0, x1, -y1, -y0);
+    shared.uDepths.value.set(bed, level);
+    shared.uRings.value = Array.from({ length: 8 }, (_, i) => new THREE.Vector4(...(world.rings?.[i] ?? [0, 0, 0, 0])));
+    this.at = shared.uAt.value; // its place on the shelf, kept while it is away in the viewer
+    this.paint = textureFrom(paint, { renderer });
 
-    // The clay is drawn three times: mirrored, as seen through the water, and
-    // on screen. Water, glows and the shadow only exist on screen.
+    // The clay is drawn four times: as the sun sees it, mirrored, as seen
+    // through the water, and on screen. Water and glows only exist on screen.
     this.solid = new THREE.Scene();
     this.live = new THREE.Scene();
     this.spin = new THREE.Group();
@@ -182,7 +196,9 @@ export class DioramaStage {
     this.solid.add(this.spin);
     this.live.add(this.liveSpin);
 
-    this.clay = bakedMaterial(shared, this.lightMap, world.water);
+    this.clay = clayMaterial(shared, { paint: this.paint, sky: textureFrom(sky, { renderer }), lamps: textureFrom(lamps, { renderer }) });
+    this.cast = castMaterial(shared, this.shade);
+    this.nearest = nearestMaterial(shared);
     this.parts = {};
     for (const [name, geometry] of Object.entries(parts)) {
       const mesh = new THREE.Mesh(geometry, this.clay);
@@ -203,8 +219,6 @@ export class DioramaStage {
       depth,
       mirror: this.mirror.texture,
       light: textureFrom(surface, { renderer, mips: false }),
-      water: world.water,
-      rings: world.rings,
       tint: world.tint,
     }));
     water.frustumCulled = false;
@@ -212,13 +226,15 @@ export class DioramaStage {
     this.water = water;
     this.liveSpin.add(water);
     this.level = level;
+    this.lampLight = Math.min(0.09, (world.lamps ?? []).reduce((sum, lamp) => sum + lamp[3], 0) * 0.011);
 
-    const paper = new THREE.Mesh(new THREE.PlaneGeometry(10, 10), shadowMaterial(shared, textureFrom(shadow, { renderer, srgb: false, mips: false })));
-    paper.rotation.x = -Math.PI / 2;
-    paper.position.y = 0.002;
-    paper.renderOrder = -1;
-    this.liveSpin.add(paper);
-    this.paper = paper;
+    // Where the waves gather the light that falls through them.
+    this.caustics = new THREE.WebGLRenderTarget(CAUSTIC_SIZE, CAUSTIC_SIZE, { type: THREE.HalfFloatType, depthBuffer: false });
+    shared.tCaustics.value = this.caustics.texture;
+    this.net = new THREE.Scene();
+    const net = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 180, 180), causticMaterial(shared));
+    net.frustumCulled = false;
+    this.net.add(net);
 
     if (world.fall) {
       const geo = fallGeometry(world.fall.points, world.fall.width, world.fall.round);
@@ -239,14 +255,15 @@ export class DioramaStage {
     this.m1 = new THREE.Matrix4();
     this.m2 = new THREE.Matrix4();
     this.ray = new THREE.Raycaster();
+    this.corner = new THREE.Vector3();
   }
 
-  /** Swap in the sharper light texture once it has loaded. */
-  setLight(image) {
+  /** Swap in the sharper paint once it has loaded. */
+  setPaint(image) {
     const next = textureFrom(image, { renderer: this.renderer });
-    this.clay.uniforms.map.value = next;
-    this.lightMap.dispose();
-    this.lightMap = next;
+    this.clay.uniforms.tPaint.value = next;
+    this.paint.dispose();
+    this.paint = next;
     this.dirty = true;
   }
 
@@ -280,15 +297,13 @@ export class DioramaStage {
 
   /* ---------- Layout ---------- */
 
-  /** `beside` is the host of the model on the side the light comes from. */
+  /** `beside` holds the hosts of the models to the left and to the right. */
   attach(host, mode, beside) {
     this.host = host;
     this.beside = beside;
     this.bindPointer(host);
     this.mode = mode;
-    // On the shelf the shadow lies on the wood, under every model (styles.css).
-    this.shadow = mode === 'card' ? host.querySelector('.diorama__shadow') : null;
-    this.paper.visible = mode === 'viewer';
+    this.shade.sharp = mode === 'viewer';
     if (mode === 'card') {
       this.zoom = 1;
       this.zoomEased = 1;
@@ -350,10 +365,14 @@ export class DioramaStage {
     this.fitDistance = place.away;
     this.fitTargetY = place.aim;
     this.pitch = this.prevPitch = this.pitchTarget = place.tilt;
-    // Its neighbour keeps some of the light off it.
-    const next = this.beside && placeOn(this.beside);
-    if (next && next.x !== place.x) this.shared.uBeside.value.set(next.x - place.x, next.z - place.z, 2.5, 2.6);
-    else this.shared.uBeside.value.set(0, 0, 0, 0);
+    this.at.x = place.x;
+    this.at.z = place.z;
+    this.shared.uTree.value.set(0, place.half);
+    // Whoever stands between it and the sun keeps some of the light off it.
+    this.shades = (this.beside ?? []).map((host) => {
+      const next = host && placeOn(host);
+      return next && next.x !== place.x ? [next.x - place.x, next.z - place.z, 2.5, 2.6] : [0, 0, 0, 0];
+    });
     this.turn = 0;
   }
 
@@ -366,7 +385,7 @@ export class DioramaStage {
     // side, so nothing jumps when the model leaves the shelf.
     if (this.place.unit) this.turn = Math.atan2(this.place.x, this.place.away * Math.cos(this.place.tilt) - this.place.z);
     this.place = { x: 0, z: 0 };
-    this.shared.uBeside.value.set(0, 0, 0, 0);
+    this.shades = null;
     cam.clearViewOffset();
     cam.fov = layout.fov;
     cam.aspect = this.width / this.height;
@@ -407,6 +426,8 @@ export class DioramaStage {
     }
     this.fitDistance = best.distance;
     this.fitTargetY = best.targetY;
+    // The tree fills the left of the window, wherever the model came from.
+    this.shared.uTree.value.set(this.at.x, (this.width / this.height) * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * best.distance);
   }
 
   /** Like shelfSpot, for wherever the model is drawn right now. */
@@ -579,6 +600,7 @@ export class DioramaStage {
       this.lastT = 0;
       return false;
     }
+    if (this.drawnLight !== daylight.version) this.dirty = true;
     const t = now / 1000;
     const dt = this.lastT ? Math.min(0.05, t - this.lastT) : 1 / 60;
     this.lastT = t;
@@ -638,18 +660,19 @@ export class DioramaStage {
     return true;
   }
 
-  draw(t = performance.now() / 1000) {
+  draw(t = reducedMotion() ? 0 : performance.now() / 1000) {
     const { renderer, camera, shared } = this;
     const yaw = this.yaw + this.turn + Math.sin(this.swayPhase) * 0.14 * this.idleMix;
     this.spin.rotation.y = this.liveSpin.rotation.y = yaw;
-    this.shadow?.style.setProperty('--yaw', yaw.toFixed(4));
     this.float(t);
     this.placeCamera(this.fitDistance / this.zoomEased, this.fitTargetY, this.pitch);
     this.spin.updateMatrixWorld(true);
 
     shared.uTime.value = t;
     shared.uJelly.value.set(this.lean, this.squash, this.twist, this.nod);
-    shared.uKey.value.copy(this.localKey).applyAxisAngle(camera.up, yaw);
+    shared.uYaw.value.set(Math.cos(yaw), Math.sin(yaw));
+    shared.uBeside.value.set(...(this.shades?.[shared.uSun.value.x < 0 ? 0 : 1] ?? [0, 0, 0, 0]));
+    this.drawnLight = daylight.version;
     const poke = shared.uPoke.value;
     poke.set(this.pressAt.x, this.pressAt.y, this.pressAt.z, 0);
     const c = Math.cos(yaw), s = Math.sin(yaw);
@@ -662,7 +685,17 @@ export class DioramaStage {
     const wu = this.water.material.uniforms;
     wu.uRes.value.set(this.behind.width, this.behind.height);
     wu.uClip.value.set(camera.near, camera.far);
+    const lens = camera.projectionMatrix.elements;
+    wu.uLens.value.set(lens[0], lens[5], lens[8], lens[9]);
 
+    this.solid.overrideMaterial = this.cast;
+    this.shade.render(renderer, this.solid, [[0, 1.75, 0, 3.5]]);
+    this.solid.overrideMaterial = null;
+    renderer.setRenderTarget(this.caustics);
+    renderer.clear();
+    renderer.render(this.net, camera);
+
+    shared.uScreen.value = 0;
     shared.uMirror.value = this.level;
     this.clay.side = THREE.BackSide;
     renderer.setRenderTarget(this.mirror);
@@ -671,14 +704,41 @@ export class DioramaStage {
 
     shared.uMirror.value = -1;
     this.clay.side = THREE.FrontSide;
+    this.frameWater(yaw);
     renderer.setRenderTarget(this.behind);
     renderer.clear();
-    renderer.render(this.solid, camera);
+    this.drawClay();
 
+    shared.uScreen.value = 1;
     renderer.setRenderTarget(null);
     renderer.clear();
-    renderer.render(this.solid, camera);
+    this.drawClay();
     renderer.render(this.live, camera);
+  }
+
+  drawClay() {
+    this.solid.overrideMaterial = this.nearest;
+    this.renderer.render(this.solid, this.camera);
+    this.solid.overrideMaterial = null;
+    this.renderer.render(this.solid, this.camera);
+  }
+
+  // The view through the water is only needed where there is water.
+  frameWater(yaw) {
+    const { behind, camera, corner } = this, pool = this.shared.uPool.value, depths = this.shared.uDepths.value;
+    const c = Math.cos(yaw), s = Math.sin(yaw), slack = 0.2; // room for a wobble
+    let x0 = 1, x1 = 0, y0 = 1, y1 = 0;
+    for (const px of [pool.x - slack, pool.y + slack]) for (const pz of [pool.z - slack, pool.w + slack]) for (const py of [depths.x - slack, depths.y + slack]) {
+      corner.set(px * c + pz * s, py, -px * s + pz * c).project(camera);
+      const u = clamp(corner.x * 0.5 + 0.5, 0, 1), v = clamp(corner.y * 0.5 + 0.5, 0, 1);
+      x0 = Math.min(x0, u);
+      x1 = Math.max(x1, u);
+      y0 = Math.min(y0, v);
+      y1 = Math.max(y1, v);
+    }
+    const left = Math.floor(x0 * behind.width), low = Math.floor(y0 * behind.height);
+    behind.scissorTest = true;
+    behind.scissor.set(left, low, Math.max(1, Math.ceil(x1 * behind.width) - left), Math.max(1, Math.ceil(y1 * behind.height) - low));
   }
 
   /** Render a still at the resting angle and return it as a PNG data URL. */

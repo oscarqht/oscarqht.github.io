@@ -20,34 +20,22 @@ def srgb(x):
     return np.where(x <= 0.0031308, x * 12.92, 1.055 * x ** (1 / 2.4) - 0.055)
 
 
-def grade(d, saturation=1.2):
-    """Match the soft, sun-warmed print look: gentle highlights, open shadows,
-    full colour. Works on display values from 0 to 1."""
-    y = (d * [.2126, .7152, .0722]).sum(-1, keepdims=True)
-    t = np.where(y > .55, .55 + .36 * (1 - np.exp(-(y - .55) / .36)), y + .06 * (1 - np.minimum(y, .5) / .5))
-    chroma = (d - y) * (t / np.maximum(y, .05)) ** .6
-    return np.clip(t + chroma * saturation, 0, 1)
-
-
-def develop(c):
-    """Bring the bake to display range: lamps roll off softly instead of clipping."""
-    c = np.maximum(c, 0)
-    m = c.max(-1, keepdims=True)
-    soft = np.where(m > .85, .85 + .3 * (1 - np.exp(-(m - .85) / .3)), m)
-    c = c * (soft / np.maximum(m, 1e-6)) * .8 + np.minimum(c, 1.15) * .2
-    x = np.maximum(c, 0)
-    return grade(np.where(x <= 0.0031308, x * 12.92, 1.055 * x ** (1 / 2.4) - 0.055))
+def fit(c, top):
+    """Bring light into 0..1 of `top`. Anything brighter keeps its colour."""
+    return np.maximum(c, 0) / np.maximum(c.max(-1, keepdims=True), top)
 
 
 for name in names:
     slug = name.replace('_', '-')
-    light = develop(np.load(f'{src}/{name}-light.npy')[..., :3].astype(np.float32))
-    img = Image.fromarray((light * 255 + .5).astype(np.uint8))
-    big = img.size[0]
-    if big > 2048:
-        img.save(f'{out}/{slug}-light-4k.webp', quality=84, method=6)
-    # Whole 2 x 2 blocks, so the smaller texture keeps the charts apart as well.
-    img.resize((2048, 2048), Image.BOX).save(f'{out}/{slug}-light.webp', quality=88, method=6)
+    # Whole blocks of pixels, so the smaller textures keep the charts apart.
+    # The page's shader (js/materials.js) knows how bright a full sky or lamp is.
+    for kind, top, sizes in ('paint', 1, {4096: ('-4k', 84), 2048: ('', 86)}), ('sky', 1.6, {2048: ('', 82)}), ('lamps', 2, {1024: ('', 82)}):
+        full = fit(np.load(f'{src}/{name}-{kind}.npy')[..., :3].astype(np.float32), top)
+        for size, (suffix, quality) in sizes.items():
+            n = len(full) // size
+            if n:
+                part = full.reshape(size, n, size, n, 3).mean((1, 3))
+                Image.fromarray((srgb(part) * 255 + .5).astype(np.uint8)).save(f'{out}/{slug}-{kind}{suffix}.webp', quality=quality, method=6)
 
     # The model's shadow as a see-through brown picture: how much darker the
     # table is than its open corners, fading out before the picture ends.

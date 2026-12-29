@@ -1,4 +1,8 @@
-"""Build a world, bake its light into one texture and export it for the site.
+"""Build a world, bake its paint and soft light and export it for the site.
+
+The page adds sunlight and moonlight itself, so they are left out here. What it
+cannot work out live is baked: the painted colours, the light that reaches each
+spot from the whole room, and the glow of the lamps.
 
 blender -b -P tools/blender/bake.py -- <world> <out dir> [texture size] [samples]
 
@@ -169,7 +173,7 @@ uv = np.concatenate([np.array([c for l in o.data.uv_layers[0].uv for c in l.vect
 log('unwrapped; uv range', uv.min(0).round(3), uv.max(0).round(3))
 
 
-def bake(objs, size, label, kind='COMBINED'):
+def bake(objs, size, label, kind='COMBINED', light=True, colour=True):
     img = bpy.data.images.new(label, size, size, float_buffer=True, alpha=True)
     img.colorspace_settings.name = 'Linear Rec.709'
     mats = {s.material for o in objs for s in o.material_slots if s.material}
@@ -184,7 +188,9 @@ def bake(objs, size, label, kind='COMBINED'):
         o.select_set(True)
     bpy.context.view_layer.objects.active = objs[0]
     bk = sc.render.bake
-    bk.use_pass_direct = bk.use_pass_indirect = bk.use_pass_diffuse = bk.use_pass_emit = bk.use_pass_transmission = True
+    bk.use_pass_direct = bk.use_pass_indirect = light
+    bk.use_pass_color = colour
+    bk.use_pass_diffuse = bk.use_pass_emit = bk.use_pass_transmission = True
     bk.use_pass_glossy = False
     bpy.ops.object.bake(type=kind, margin=0 if kind == 'AO' else max(3, size // 512), margin_type='EXTEND', use_clear=True)
     px = np.empty(size * size * 4, np.float32)
@@ -246,20 +252,51 @@ def denoise(img):
     return out
 
 
+def shine(sky=False, sun=False, lamps=False):
+    """Choose which lights are on."""
+    bg = sc.world.node_tree.nodes['Background']
+    # The room's own light is baked white; the page gives it the colour of the hour.
+    bg.inputs[0].default_value = (1, 1, 1, 1) if not sun else kit.SKY[0]
+    bg.inputs[1].default_value = 0 if not sky else 1 if not sun else kit.SKY[1]
+    for o in sc.objects:
+        if o.type == 'LIGHT':
+            kind = o.name.split('.')[0]
+            o.hide_render = not {'key': sun, 'fill': sky, 'lamp': lamps}[kind]
+            if kind == 'fill':
+                o.data.color = (1, 1, 1) if not sun else kit.FILL[0]
+                o.data.energy = 1.1 if not sun else kit.FILL[1]
+    for m in bpy.data.materials:
+        for n in m.node_tree.nodes if m.node_tree else ():
+            if n.type == 'EMISSION':
+                n['full'] = n.get('full', n.inputs[1].default_value)
+                n.inputs[1].default_value = n['full'] if lamps else 0
+
+
+clay = list(meshes.values())
 sc.cycles.use_denoising = False
-bake(list(meshes.values()), SIZE, 'raw')
 # Where light can reach at all; the rest is hidden under other shapes.
-sc.cycles.samples = 64
-bake(list(meshes.values()), SIZE, 'open', 'AO')
-raw, reached = (np.load(os.path.join(out, f'{name}-{k}.npy')) for k in ('raw', 'open'))
-light = denoise(spread(raw[..., :3].astype(np.float32), reached[..., 0] > .004))
-np.save(os.path.join(out, f'{name}-light.npy'), light.astype(np.float16))
+sc.cycles.samples = 32
+shine(sky=True)
+bake(clay, SIZE, 'open', 'AO')
+reached = np.load(os.path.join(out, f'{name}-open.npy'))[..., 0] > .004
+sc.cycles.samples = 16
+bake(clay, SIZE, 'paint', 'DIFFUSE', light=False)
+sc.cycles.samples = SAMPLES
+bake(clay, SIZE, 'sky', 'DIFFUSE', colour=False)
+shine(lamps=True)
+bake(clay, SIZE, 'lamps')
+for label in ('paint', 'sky', 'lamps'):
+    path = os.path.join(out, f'{name}-{label}.npy')
+    img = spread(np.load(path)[..., :3].astype(np.float32), reached)
+    np.save(path, (img if label == 'paint' else denoise(img)).astype(np.float16))
 log('filled the gutters and denoised')
+shine(sky=True, sun=True, lamps=True)
 sc.cycles.use_denoising = True
 sc.cycles.samples = max(256, SAMPLES)
 bake([table], 512, 'table')
 
-# Light falling on the water surface.
+# Room light falling on the water surface.
+shine(sky=True)
 x0, x1, y0, y1, z0, z1 = w.water
 me = bpy.data.meshes.new('surface')
 me.from_pydata([(x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)], [], [(0, 1, 2, 3)])

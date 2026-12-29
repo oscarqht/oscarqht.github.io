@@ -12,12 +12,14 @@ Each project is a small clay-like model, and all three stand together on one woo
 
 ## How it works
 
-- **Models and light:** each world is modelled by a Python script in Blender. Cycles then traces the light once and bakes it into a single texture, so the page shows soft, ray-traced shading without lighting anything live.
-- **Water:** drawn live in the browser. It bends what you see through it, tints with real depth, mirrors the scenery, and carries ripples, drifting light and floating boats.
-- **One shelf:** a single camera looks at the whole shelf, and each model is drawn through its own window onto that view. `styles.css` holds the camera and each model's place; it draws the wood and lays the shadows flat on it, and `js/stage.js` reads the same numbers. Phones give each model its own short shelf.
+- **Models:** each world is modelled by a Python script in Blender. Cycles bakes three textures: the painted colours, the soft light that reaches each spot from the whole room, and the glow of the lamps.
+- **Sun and moon:** drawn live. The light passes a window and a dense tree on the left on its way in, so leaf and window shadows drift over the wall, the wood and the models in one unbroken pattern, with misty beams between the leaves. Every model casts a real shadow.
+- **Time of day:** the round button at the top right opens a slider that runs from dawn through noon and sunset to moonlight. The page remembers the choice. At night the lamps come up and the lettering turns light.
+- **Water:** one set of waves does everything. It bends the view of what is underneath, gathers the sunlight into moving lines on the bed, tints it with the distance travelled, throws ripples back onto nearby walls, and mirrors the scenery and the sunlit wall. Light that crosses a pool lands on the shelf tinted.
+- **One shelf:** a single camera looks at the whole shelf, and each model is drawn through its own window onto that view. `styles.css` holds the camera and each model's place; it draws the wood, and `js/stage.js` and `js/room.js` read the same numbers to place the models and the light. Phones give each model its own short shelf.
 - **Jelly:** every material shares one vertex shader that leans, twists, squashes and dents the model.
 - **Keyboard:** Tab to a diorama, use ←/→ to turn it, and Enter to open it. In the larger view, ↑/↓ tilt it and Esc returns to the page.
-- **Reduced motion:** with `prefers-reduced-motion`, the sway, wobble and spin momentum are off and the water stands still.
+- **Reduced motion:** with `prefers-reduced-motion`, the sway, wobble and spin momentum are off, and the water, the leaves and their shadows stand still.
 - **Fallback:** without WebGL or JavaScript, each diorama shows a still image of itself.
 
 ## Structure
@@ -27,11 +29,15 @@ index.html                    Page markup and the enlarged viewer dialog
 styles.css                    All styling
 js/main.js                    Loads each world when it nears the screen and runs the viewer
 js/stage.js                   Rendering passes, framing, drag controls and jelly motion
-js/materials.js               Shaders: baked clay, water, waterfall, glows
+js/materials.js               Shaders: clay, water, waterfall, glows
+js/daylight.js                The hours: where the sun and moon stand and the colour of their light
+js/sunlight.js                Shared light: window, leaves, beams, shadows and waves
+js/room.js                    Light and shadow on the wall and the shelf
+js/time-panel.js              The time of day button and panel
 js/worlds.js                  Live details of each world: ripples, waterfall, glows, petals
 js/world-data.js              Positions exported from Blender (generated)
 js/vendor/                    The parts of three.js r188 listed in three-entry.js
-assets/worlds/                Per world: model (.glb), baked light (2K and 4K), shadow, water light
+assets/worlds/                Per world: model (.glb), paint (2K and 4K), room light, lamps, water light, still shadow
 assets/dioramas/*.webp        Still images used as the fallback (`-shelf`: as seen on the shared shelf)
 assets/fonts/                 Klee One (latin, SIL OFL)
 tools/blender/                The scenes, shared modelling kit, preview and bake scripts
@@ -54,11 +60,11 @@ Push to the default branch of `oscarqht/oscarqht.github.io`, then turn on **Sett
 
 ## Changing or adding a world
 
-Needs Blender 5.1, Python with NumPy and Pillow, and `gltf-transform` (`npm i -g @gltf-transform/cli`). The bake also uses `xatlas` to unwrap the models. Install it once for Blender's own Python: `pip install --target tools/blender/lib --python-version 3.13 --only-binary :all: --no-deps xatlas`. The scripts use the Metal GPU backend and the macOS Arial Rounded font; change `studio()` and `FONT` in `tools/blender/kit.py` for other systems.
+Needs Blender 5.1, Python with NumPy and Pillow, and `gltf-transform` (`npm i -g @gltf-transform/cli`). The bake also uses `xatlas` to unwrap the models. Install it once for Blender's own Python: `pip install --target tools/blender/lib --python-version 3.13 --only-binary :all: --no-deps xatlas`. To change the light itself, edit the table in `js/daylight.js`; no new bake is needed. The scripts use the Metal GPU backend and the macOS Arial Rounded font; change `studio()` and `FONT` in `tools/blender/kit.py` for other systems.
 
 ```sh
 blender -b -P tools/blender/preview.py -- captain_kopi preview.png     # quick look, a few seconds
-blender -b -P tools/blender/bake.py -- captain_kopi bakes 4096 80      # full light bake, several minutes
+blender -b -P tools/blender/bake.py -- captain_kopi bakes 4096 80      # full bake, up to half an hour
 python tools/pack.py bakes                                             # writes assets/worlds and js/world-data.js
 ```
 
