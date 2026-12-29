@@ -11,6 +11,7 @@ const viewer = document.querySelector('.viewer');
 const viewerStage = viewer?.querySelector('.viewer__stage');
 let current = -1;
 let animating = false;
+let opened = -1; // the world the viewer was opened on
 let shelfLight, viewerLight, timePanel;
 
 function boot() {
@@ -180,9 +181,11 @@ async function openViewer(index) {
   if (animating || current >= 0) return;
   animating = true;
   const world = worlds[index];
-  current = index;
+  current = opened = index;
   fillViewer(world);
   worlds.forEach((w) => w.stage?.setSuspended(w !== world));
+  // Hiding the page's scrollbar must not make the shelves behind any wider.
+  document.documentElement.style.setProperty('--scrollbar', `${window.innerWidth - document.documentElement.clientWidth}px`);
   document.documentElement.classList.add('viewer-open');
   viewer.showModal();
   viewer.classList.add('is-open');
@@ -205,6 +208,10 @@ async function closeViewer() {
   animating = true;
   const world = worlds[current];
   timePanel.close();
+  // The page is still where it was. Only move it if the last model looked at is
+  // another one, out of sight from there.
+  const { top, height } = world.host.getBoundingClientRect(), middle = top + height / 2;
+  if (current !== opened && (middle < 0 || middle > window.innerHeight)) world.host.scrollIntoView({ block: 'center', behavior: 'instant' });
   // The hour may have changed since the shelf was last drawn.
   for (const other of worlds) if (other !== world && other.onScreen) other.stage?.draw();
   shelfLight?.draw();

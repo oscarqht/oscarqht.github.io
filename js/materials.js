@@ -547,7 +547,7 @@ export function fallMaterial(shared, length, round = false) {
 
 /* ---------- Lamp glows, drifting specks ---------- */
 
-// Camera-facing quads: lamp halos, fireflies, petals or chimney smoke.
+// Camera-facing quads: lamp halos, engine jets, fireflies, petals or chimney smoke.
 export function spriteCloud(shared, items, { mode, pixel = 1 }) {
   const quad = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
   const pos = [], corner = [], info = [], idx = [];
@@ -567,12 +567,14 @@ export function spriteCloud(shared, items, { mode, pixel = 1 }) {
   geo.setIndex(idx);
   const moves = {
     glow: '',
+    jet: 'size *= 0.94 + 0.04 * sin(uTime * 11.0 + s * 40.0) + 0.03 * sin(uTime * 17.0 + s * 23.0);',
     fly: 'p += 0.28 * vec3(sin(uTime * 0.5 + s * 17.0), 0.7 * sin(uTime * 0.7 + s * 31.0), cos(uTime * 0.43 + s * 23.0)); fade = 0.35 + 0.65 * smoothstep(-0.3, 0.8, sin(uTime * 1.3 + s * 40.0));',
     fall: 'float f = fract(uTime * 0.045 + s); p += vec3(0.5 * sin(f * 9.0 + s * 20.0), -f * (p.y - 1.25), 0.4 * cos(f * 7.0 + s * 9.0)); fade = smoothstep(0.0, 0.06, f) * smoothstep(1.0, 0.94, f); a = uTime * (0.6 + s) + s * 9.0;',
     smoke: 'float f = fract(uTime * 0.07 + s); p += vec3(0.25 * f + 0.05 * sin(f * 8.0 + s * 9.0), f * 0.95, 0.0); size *= 0.45 + 1.5 * f; fade = smoothstep(0.0, 0.12, f) * (1.0 - f);',
   };
   const looks = {
     glow: 'float a = exp(-r * r * 4.2) * 0.5 * smoothstep(1.0, 0.6, r); a *= 0.3 + 0.8 * uLamps; gl_FragColor = vec4(vec3(1.0, 0.68, 0.27) * a, a * 0.12);',
+    jet: 'float a = exp(-r * r * 4.6) * 0.62 * smoothstep(1.0, 0.6, r) * (0.45 + 0.45 * uLamps); gl_FragColor = vec4(vec3(0.38, 0.72, 1.0) * a, a * 0.12);',
     fly: 'float a = (smoothstep(0.24, 0.12, r) + 0.45 * exp(-r * r * 7.0) * smoothstep(1.0, 0.6, r)) * vFade * min(0.2 + 0.75 * uLamps, 1.0); gl_FragColor = vec4(vec3(1.0, 0.88, 0.45) * a, a * 0.75);',
     fall: 'float a = smoothstep(1.0, 0.8, length(vC * vec2(1.0, 1.9))) * vFade; gl_FragColor = vec4(mix(uTint, uTint * 1.15, vC.x * 0.5 + 0.5) * air * a, a);',
     smoke: 'float a = smoothstep(1.0, 0.2, r) * 0.42 * vFade; gl_FragColor = vec4(vec3(1.0, 0.965, 0.9) * air * a, a);',
@@ -594,7 +596,7 @@ export function spriteCloud(shared, items, { mode, pixel = 1 }) {
         vec4 mv = viewMatrix * vec4(jelly((modelMatrix * vec4(p, 1.0)).xyz), 1.0);
         vec2 q = mat2(cos(a), -sin(a), sin(a), cos(a)) * corner * size;
         mv.xy += q;
-        ${mode === 'glow' ? 'mv.z += 0.12;' : ''}
+        ${mode === 'glow' || mode === 'jet' ? 'mv.z += 0.12;' : ''}
         gl_Position = projectionMatrix * mv;
       }
     `,

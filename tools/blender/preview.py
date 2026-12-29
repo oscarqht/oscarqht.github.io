@@ -32,7 +32,7 @@ kit.camera(yaw, pitch, fov=fov, target=[float(v) for v in pos[7].split(',')] if 
 sc = bpy.context.scene
 sc.render.resolution_x, sc.render.resolution_y = W, int(W * 1.08)
 sc.cycles.use_denoising = True
-if '--nowater' not in sys.argv:
+if w.water and '--nowater' not in sys.argv:
     # Stand-in water for previews only; the site draws its own.
     x0, x1, y0, y1, z0, z1 = w.water
     bpy.ops.mesh.primitive_cube_add(size=1, location=((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2))

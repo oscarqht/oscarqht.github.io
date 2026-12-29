@@ -8,7 +8,11 @@ import { light as daylight } from './daylight.js';
 import { SHADE, SUNLIGHT, ShadeMap, WALL_Z, WAVES, lightUniforms, prepareLeaves } from './sunlight.js';
 import { placeOn, reducedMotion, sharpness, surroundings } from './stage.js';
 
-const MOST = 3; // models, and boards on a phone
+const MOST = 4; // models, and boards on a phone
+// Between two boards the wall is seen straight on: from the back edge of the
+// upper board, and from just above the models on the lower one, in units above
+// the middle of each view. Otherwise the pattern would kink where they meet.
+const BACK = 1.2, OVER = 4;
 
 const FRAGMENT = /* glsl */ `
   uniform float uTime, uScale, uHeight, uHalf, uFloor;
@@ -16,8 +20,10 @@ const FRAGMENT = /* glsl */ `
   uniform int uBoards, uModels;
   uniform vec4 uBoard[${MOST}];  // middle on the page x and y, pixels per unit, height
   uniform vec3 uAim[${MOST}];    // the point the camera looks at
+  uniform float uSeam[${MOST}];  // where the light goes over to the next board, down the page
   uniform vec4 uModel[${MOST}];  // where a model stands, and how much its lamps give
   uniform vec2 uTurn[${MOST}];
+  uniform float uRound[${MOST}]; // how round the corners of its base are
   uniform vec4 uPools[${MOST}];
   uniform vec2 uPoolDepths[${MOST}];
   ${SUNLIGHT}
@@ -35,6 +41,15 @@ const FRAGMENT = /* glsl */ `
     vec3 up = vec3(0.0, uView.z, -uView.y), back = vec3(0.0, uView.y, uView.z);
     eye = uAim[i] + back * uView.x;
     ray = normalize(vec3(o.x, 0.0, 0.0) - up * o.y - back * uView.x);
+  }
+  // The spot on the wall behind a pixel.
+  vec3 wallAt(int i, vec2 px) {
+    float up = (uBoard[i].y - px.y) / uBoard[i].z;
+    float k = uFloor > 0.5 ? up : clamp(up, i < uBoards - 1 ? ${BACK.toFixed(1)} : -1e3, i > 0 ? ${OVER.toFixed(1)} : 1e3);
+    float y = uView.z * k - uView.y * uView.x, z = -uView.y * k - uView.z * uView.x;
+    float t = (${WALL_Z.toFixed(1)} - uAim[i].z - uView.z * uView.x) / z;
+    return vec3(uAim[i].x + t * (px.x - uBoard[i].x) / uBoard[i].z,
+      uAim[i].y + uView.y * uView.x + t * y + t * (uView.z + uView.y * y / z) * (up - k), ${WALL_Z.toFixed(1)});
   }
   // Sunlight that crossed a pool on its way here: tinted, and gathered into
   // moving lines by the waves.
@@ -67,18 +82,21 @@ const FRAGMENT = /* glsl */ `
   }
   void main() {
     vec2 px = vec2(gl_FragCoord.x, uHeight - gl_FragCoord.y) / uScale;
-    // On a phone every model has its own board: take the nearest, and let the
-    // light on the wall run smoothly from one to the next.
-    int i = 0, j = 0;
-    for (int k = 1; k < uBoards; k++) if (abs(px.y - uBoard[k].y) < abs(px.y - uBoard[i].y)) i = k;
-    j = clamp(i + (px.y > uBoard[i].y ? 1 : -1), 0, uBoards - 1);
-    float seam = i == j ? 0.0 : 0.5 - 0.5 * smoothstep(0.0, 90.0, abs(px.y - 0.5 * (uBoard[i].y + uBoard[j].y)));
+    // Boards hang above each other, one for every model on a phone. Take the
+    // one this part of the page belongs to, and let the light on the wall run
+    // smoothly from one to the next.
+    int i = 0;
+    for (int k = 1; k < uBoards; k++) if (px.y > uSeam[k - 1]) i = k;
+    int j = i;
+    float off = 1e5;
+    if (i > 0) { off = px.y - uSeam[i - 1]; j = i - 1; }
+    if (i < uBoards - 1 && uSeam[i] - px.y < off) { off = uSeam[i] - px.y; j = i + 1; }
+    float seam = i == j ? 0.0 : 0.5 - 0.5 * smoothstep(0.0, 1.5 * uBoard[i].z, off);
 
     vec3 eye, ray, eye2, ray2;
     look(i, px, eye, ray);
     look(j, px, eye2, ray2);
-    vec3 wall = eye + ray * (${WALL_Z.toFixed(1)} - eye.z) / ray.z;
-    wall = mix(wall, eye2 + ray2 * (${WALL_Z.toFixed(1)} - eye2.z) / ray2.z, seam);
+    vec3 wall = mix(wallAt(i, px), wallAt(j, px), seam);
     float level = uBoard[i].w;
     vec3 top = eye + ray * (level - eye.y) / min(ray.y, -1e-4), front = eye + ray * (3.3 - eye.z) / ray.z;
 
@@ -98,7 +116,7 @@ const FRAGMENT = /* glsl */ `
     vec3 glow = vec3(0.0);
     for (int k = 0; k < uModels; k++) {
       vec3 o = turned(p - uModel[k].xyz, uTurn[k]);
-      float away = max(box(o.xz, vec2(2.0), 0.15), 0.0);
+      float away = max(box(o.xz, vec2(2.0), uRound[k]), 0.0);
       dTop *= 1.0 - (0.5 * exp(-away * 4.0) + 0.16 * exp(-away * 1.1)) * exp(-abs(o.y) * 2.0);
       glow += vec3(1.0, 0.47, 0.15) * uModel[k].w * max(uLamps - 0.75, 0.0) * exp(-away * 1.2 - abs(o.y) * 0.4);
     }
@@ -116,7 +134,7 @@ const FRAGMENT = /* glsl */ `
         float soft = 0.06 + 0.07 * below / uSun.y;
         corner = smoothstep(-soft, soft, 3.3 - h.z) * smoothstep(-soft, soft, uHalf - abs(h.x)) * (1.0 - 2.0 * seam);
         // Keep leaf shade light down there, behind the captions.
-        float calm = smoothstep(0.0, 0.8, below);
+        float calm = smoothstep(0.0, 0.8, below) * (1.0 - 2.0 * seam);
         dWall /= mix(1.0, sky, calm);
         if (onTop + onFront < 0.5) sun = max(sun, vec3(0.5 * calm));
         dWall *= 1.0 - 0.2 * exp(-max(below - 0.42, 0.0) * 1.2) * smoothstep(0.3, -0.3, abs(wall.x) - uHalf);
@@ -163,8 +181,10 @@ export class Room {
       uBoards: { value: 1 }, uModels: { value: 0 },
       uBoard: { value: many(() => new THREE.Vector4(0, 0, 1, 0)) },
       uAim: { value: many(() => new THREE.Vector3()) },
+      uSeam: { value: many(() => 0) },
       uModel: { value: many(() => new THREE.Vector4()) },
       uTurn: { value: many(() => new THREE.Vector2(1, 0)) },
+      uRound: { value: many(() => 0.15) },
       uPools: { value: many(() => new THREE.Vector4()) },
       uPoolDepths: { value: many(() => new THREE.Vector2()) },
       uRings: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
@@ -235,7 +255,8 @@ export class Room {
       return area;
     }
     const boxes = this.worlds.map((world) => world.host.getBoundingClientRect());
-    const where = boxes.map((b) => [b.left - area.left, b.top - area.top, b.width].map(Math.round)).join();
+    const feet = this.worlds.map((world) => world.el.getBoundingClientRect().bottom - area.top);
+    const where = boxes.map((b, i) => [b.left - area.left, b.top - area.top, b.width, feet[i]].map(Math.round)).join();
     if (this.places && where === this.where) return area;
     this.where = where;
     this.places = this.worlds.map((world) => placeOn(world.host));
@@ -247,19 +268,24 @@ export class Room {
     const boards = [];
     this.places.forEach((place, i) => {
       const x = boxes[i].left + boxes[i].width / 2 - place.x * place.unit - area.left, y = boxes[i].top + boxes[i].height / 2 - area.top;
-      if (!boards.length || Math.abs(y - boards.at(-1).y) > 4) boards.push({ x, y, unit: place.unit, rise: 0 });
+      if (!boards.length || Math.abs(y - boards.at(-1).y) > 4) boards.push({ x, y, unit: place.unit, rise: 0, top: boxes[i].top - area.top, foot: 0 });
       place.board = boards.at(-1);
+      place.board.foot = Math.max(place.board.foot, feet[i]);
     });
-    // How high up the wall a spot on the page is, seen from a board's own camera.
-    const height = (board, y) => {
-      const o = (board.y - y) / board.unit, s = Math.sin(tilt), c = Math.cos(tilt);
-      const eye = [aim + s * away, c * away], ray = [o * c - s * away, -o * s - c * away];
-      return board.rise + eye[0] + (ray[0] * (WALL_Z - eye[1])) / ray[1];
+    // How high up the wall a spot on the page is, seen from a board's own
+    // camera: the same sum as wallAt in the shader.
+    const height = (board, y, k) => {
+      const s = Math.sin(tilt), c = Math.cos(tilt);
+      const up = c * k - s * away, along = -s * k - c * away, t = (WALL_Z - c * away) / along;
+      return board.rise + aim + s * away + t * up + t * (c + (s * up) / along) * ((board.y - y) / board.unit - k);
     };
     boards.forEach((board, i) => {
       if (i) {
-        const above = boards[i - 1], middle = (above.y + board.y) / 2;
-        board.rise = height(above, middle) - height(board, middle);
+        // The light changes over in the gap between the captions of one board
+        // and the models on the next, and carries on at the same height.
+        const above = boards[i - 1], seam = (above.foot + board.top) / 2;
+        u.uSeam.value[i - 1] = seam;
+        board.rise = height(above, seam, BACK) - height(board, seam, Math.min(OVER, (board.y - seam) / board.unit));
       }
       u.uBoard.value[i].set(board.x, board.y, board.unit, board.rise);
       u.uAim.value[i].set(0, aim + board.rise, 0);
@@ -282,6 +308,7 @@ export class Room {
       const yaw = stage.spin.rotation.y, { at, shared } = stage;
       u.uModel.value[i].set(at.x, at.y, at.z, stage.lampLight);
       u.uTurn.value[i].set(Math.cos(yaw), Math.sin(yaw));
+      u.uRound.value[i] = stage.world.round ? 2 : 0.15;
       u.uPools.value[i].copy(shared.uPool.value);
       u.uPoolDepths.value[i].copy(shared.uDepths.value);
       if (!stage.visible) return;

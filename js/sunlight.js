@@ -222,9 +222,11 @@ export const SUNLIGHT = /* glsl */ `
       * mix(vec3(0.24, 0.28, 0.16), vec3(1.0), past(mid, thick, 0.18))
       * mix(vec3(0.45, 0.48, 0.37), vec3(1.0), past(far, thick * 0.9, 0.2));
   }
-  /** The same, blurred: for light in the air and in rippled reflections. */
+  /** The same, blurred: for light in the air and in rippled reflections. The
+      picture is soft already, so one size of it will do. Choosing the size here
+      keeps a line from showing where one shelf's view goes over to the next. */
   float softSunlight(vec2 q, float x, vec2 sway, float s) {
-    return panes(q, s) * past(texture2D(tLeaves, (q + sway) / ${LEAF_TILE.toFixed(1)}).b, tree(x, q) * 0.8, 0.2);
+    return panes(q, s) * past(textureLod(tLeaves, (q + sway) / ${LEAF_TILE.toFixed(1)}, 1.0).b, tree(x, q) * 0.8, 0.2);
   }
   // Beams in the air between the eye and a surface, as through morning mist: a
   // few sheets of haze that run along the light and face the eye, so each beam
@@ -268,7 +270,9 @@ export const SHADE = /* glsl */ `
   }
   float shade(vec3 p, vec3 n) {
     vec3 q = (uShade * vec4(p + n * 0.018, 1.0)).xyz * 0.5 + 0.5;
-    vec3 edge = step(vec3(0.0), q) * step(q, vec3(1.0));
+    vec2 edge = step(vec2(0.0), q.xy) * step(q.xy, vec2(1.0));
+    // What lies behind every model, like the wall, gets their shadows too.
+    q.z = min(q.z, 1.0);
     // Tilt the picked points along with the surface, so it never shades itself.
     vec3 m = mat3(uShade) * n * uShadeSize;
     vec2 lean = clamp(m.xy / max(abs(m.z), 0.05) * sign(m.z), -2.5, 2.5) / uShadeSize.z;
@@ -291,7 +295,7 @@ export const SHADE = /* glsl */ `
     // Neighbouring pixels picked other points: share what they found.
     lit -= dFdx(lit) * (mod(floor(gl_FragCoord.x), 2.0) - 0.5);
     lit -= dFdy(lit) * (mod(floor(gl_FragCoord.y), 2.0) - 0.5);
-    return mix(1.0, clamp(lit, 0.0, 1.0), edge.x * edge.y * edge.z);
+    return mix(1.0, clamp(lit, 0.0, 1.0), edge.x * edge.y);
   }
   float quickShade(vec3 p) {
     vec3 q = (uShade * vec4(p, 1.0)).xyz * 0.5 + 0.5;
@@ -384,9 +388,9 @@ export class ShadeMap {
     const row = (axis, i, size, sign = 1) => [(2 * sign * axis.x) / size, (2 * sign * axis.y) / size, (2 * sign * axis.z) / size, (-sign * (hi[i] + lo[i])) / size];
     this.uniforms.uShade.value.set(...row(x, 0, w), ...row(y, 1, h), ...row(sun, 2, d, -1), 0, 0, 0, 1);
     this.uniforms.uShadeSize.value.set(w, h, d);
-    // A long row of models gets a wide picture.
-    const wide = w > h * 1.5 ? 2 : 1;
-    this.target.setSize(this.size * wide, this.size);
+    // A long row of models gets a wide picture, and shelves above each other a
+    // tall one, so the shadows stay as sharp as those of a single model.
+    this.target.setSize(this.size * (w > 10 ? 2 : 1), this.size * (h > 10 ? 2 : 1));
     renderer.setRenderTarget(this.target);
     renderer.setClearColor(0xffffff, 1);
     renderer.clear();
