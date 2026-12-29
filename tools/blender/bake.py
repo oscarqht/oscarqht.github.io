@@ -323,5 +323,6 @@ for part, o in meshes.items():
     o.select_set(True)
 bpy.ops.export_scene.gltf(filepath=os.path.join(out, name + '.glb'), export_format='GLB', use_selection=True, export_materials='NONE', export_normals=True, export_yup=True, export_apply=False)
 lamps = [[round(q, 3) for q in (p.x, p.z, -p.y)] + [round(e, 2)] for p, e in w.lights]
-json.dump({'water': w.water, 'pivots': w.pivots, 'prop': getattr(w, 'prop_axis', None), 'lamps': lamps, 'chimney': getattr(w, 'chimney', None)}, open(os.path.join(out, name + '.json'), 'w'))
+shots = {'shots': w.shots} if getattr(w, 'shots', None) else {}
+json.dump({'water': w.water, 'pivots': w.pivots, 'prop': getattr(w, 'prop_axis', None), 'lamps': lamps, 'chimney': getattr(w, 'chimney', None), **shots}, open(os.path.join(out, name + '.json'), 'w'))
 log('done', os.path.getsize(os.path.join(out, name + '.glb')) // 1024, 'KB glb')
