@@ -2,6 +2,7 @@
 // time of day. It also keeps the page's own colours in step with the light.
 
 import { DAY, WEATHER, clockText, light, setAutoTime, setTime, setWeather, timeName, watchLight } from './daylight.js';
+import { setupWeatherSound } from './weather-sound.js';
 
 // The slider starts just before dawn, so the whole night sits at one end.
 const START = 5 * 60;
@@ -32,6 +33,7 @@ const MARKUP = `
         ${Object.entries(WEATHER).map(([value, { label }]) => `<option value="${value}">${label}</option>`).join('')}
       </select>
     </label>
+    <label class="time__weather">Weather sound <input class="time__sound" type="checkbox" checked></label>
   </div>`;
 
 export class TimePanel {
@@ -45,6 +47,7 @@ export class TimePanel {
     this.weather = this.root.querySelector('.time__weather select');
     this.hours = [...this.root.querySelectorAll('[data-hour]')];
     parent.append(this.root);
+    setupWeatherSound(find('sound'));
 
     this.button.addEventListener('click', () => (this.panel.hidden ? this.open() : this.close()));
     this.auto.addEventListener('click', setAutoTime);
