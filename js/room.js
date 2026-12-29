@@ -132,11 +132,11 @@ const FRAGMENT = /* glsl */ `
         // The board keeps the sun off the wall underneath.
         vec3 h = wall + uSun * below / uSun.y;
         float soft = 0.06 + 0.07 * below / uSun.y;
-        corner = smoothstep(-soft, soft, 3.3 - h.z) * smoothstep(-soft, soft, uHalf - abs(h.x)) * (1.0 - 2.0 * seam);
-        // Keep leaf shade light down there, behind the captions.
+        corner = smoothstep(-soft, soft, 3.3 - h.z) * smoothstep(-soft, soft, uHalf - abs(h.x)) * (1.0 - 2.0 * seam) * (1.0 - 0.48 * uDiffuse);
+        // Keep leaf shade light down there, behind the captions, and drops dim.
         float calm = smoothstep(0.0, 0.8, below) * (1.0 - 2.0 * seam);
         dWall /= mix(1.0, sky, calm);
-        if (onTop + onFront < 0.5) sun = max(sun, vec3(0.5 * calm));
+        if (onTop + onFront < 0.5) sun = clamp(sun, vec3(0.5 * calm), vec3(mix(3.0, 1.1, calm)));
         dWall *= 1.0 - 0.2 * exp(-max(below - 0.42, 0.0) * 1.2) * smoothstep(0.3, -0.3, abs(wall.x) - uHalf);
       } else {
         dWall *= 1.0 - 0.2 * exp(below * 1.3) * smoothstep(0.3, -0.3, abs(wall.x) - uHalf);
