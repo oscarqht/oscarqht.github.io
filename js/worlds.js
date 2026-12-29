@@ -63,6 +63,19 @@ export const WORLDS = {
       jet: [[0.0, 2.15, 1.11], [0.03, 1.94, 1.03], [0.06, 2.31, 0.68], [0.09, 2.1, 0.61]].map(([x, y, z], i) => [x, y, z, 0.17, i * 0.29]),
     },
   },
+  'battle-of-enfeil': {
+    ...data['battle-of-enfeil'],
+    hover: [0.035, 0.006, 0.05, 0.006], // Okimora, afloat
+    // The same outline as in the game, sunk into the ground. No water here.
+    shield: { at: [0.45, 2.31, -1.08], wide: 0.72, tall: 2.02, taper: 0.575, ground: 0.83 },
+    sprites: {
+      glow: [...glows('battle-of-enfeil', 0.3), [1.24, 1.05, 1.12, 0.62, 0.4]],
+      // Smoke from the burning piece of wreck, and a little from the other one.
+      soot: [...Array.from({ length: 16 }, (_, i) => [1.22 + 0.07 * Math.sin(i * 2.4), 0.98, 1.08 + 0.07 * Math.cos(i * 2.4), 0.26, (i + 0.5) / 16]),
+        ...Array.from({ length: 7 }, (_, i) => [1.3, 1.02, -0.9, 0.13, (i + 0.2) / 7])],
+      fire: [[1.08, 0.86, 1.02, 0.17, 0.13], [1.42, 0.86, 1.05, 0.15, 0.55], [1.24, 0.9, 1.06, 0.25, 0.31], [1.02, 0.76, 1.24, 0.12, 0.77], [1.36, 0.78, 1.26, 0.14, 0.92]],
+    },
+  },
 };
 
 // Fetch and read a file, trying again if the connection drops part-way.
