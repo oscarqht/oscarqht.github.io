@@ -555,11 +555,14 @@ h2 {
 }
 
 .time__panel {
+  --panel-top: calc(clamp(1.25rem, 3.2vh, 2.5rem) + 3.4rem);
   position: fixed;
   z-index: 10;
-  top: calc(clamp(1.25rem, 3.2vh, 2.5rem) + 3.4rem);
+  top: var(--panel-top);
   right: var(--column);
   width: min(20rem, calc(100vw - 2.5rem));
+  max-height: calc(100dvh - var(--panel-top) - 0.75rem);
+  overflow: auto;
   padding: 1rem 1.1rem 1.1rem;
   border: 1.5px solid var(--line);
   border-radius: 1.4rem;
@@ -568,7 +571,7 @@ h2 {
   box-shadow: 0 0.5rem 1.6rem rgb(60 34 18 / 0.28);
 }
 
-.viewer .time__panel { top: calc(clamp(1rem, 2.6vh, 1.75rem) + 3.4rem); right: var(--edge); }
+.viewer .time__panel { --panel-top: calc(clamp(1rem, 2.6vh, 1.75rem) + 3.4rem); right: var(--edge); }
 
 .time__panel[hidden] { display: none; }
 
@@ -653,6 +656,27 @@ h2 {
 
 .time__hours button:hover { background: var(--button-over); }
 .time__hours button[aria-pressed="true"] { border-color: var(--accent); }
+.time__auto { grid-column: 1 / -1; }
+.time__hours .time__auto[aria-pressed="true"] { background: var(--button-over); }
+
+.time__weather {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.time__weather select {
+  min-height: 2.75rem;
+  padding: 0.25rem 0.5rem;
+  border: 1.5px solid var(--line);
+  border-radius: 0.8rem;
+  color: var(--ink);
+  background: var(--button);
+  font: inherit;
+  cursor: pointer;
+}
 
 /* ---------- Narrower screens ---------- */
 
