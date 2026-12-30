@@ -1,7 +1,8 @@
 // The floating button at the top right and the panel it opens, for choosing the
 // time of day. It also keeps the page's own colours in step with the light.
 
-import { DAY, WEATHER, clockText, light, setAutoTime, setTime, setWeather, timeName, watchLight } from './daylight.js';
+import { DAY, WEATHER, clockText, light, setAutoTime, setTime, timeName, watchLight } from './daylight.js';
+import { setupLocalWeather } from './local-weather.js';
 import { setupWeatherSound } from './weather-sound.js';
 
 // The slider starts just before dawn, so the whole night sits at one end.
@@ -25,15 +26,28 @@ const MARKUP = `
     <input class="time__slider" type="range" min="0" max="${DAY - 1}" aria-label="Time of day">
     <div class="time__hours">
       ${HOURS.map(([name, hour]) => `<button type="button" data-hour="${hour}">${name}</button>`).join('')}
-      <button class="time__auto" type="button" aria-describedby="time-auto-description">Auto</button>
+      <button class="time__auto" type="button">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
+        </svg>
+        Follow device time
+      </button>
     </div>
-    <span class="visually-hidden" id="time-auto-description">Follow your device’s local time</span>
     <label class="time__weather">Weather
-      <select>
+      <select aria-describedby="weather-status weather-info" autocomplete="off">
+        <option value="auto">Automatic</option>
         ${Object.entries(WEATHER).map(([value, { label }]) => `<option value="${value}">${label}</option>`).join('')}
       </select>
     </label>
+    <p class="time__status visually-hidden" id="weather-status" role="status"></p>
     <label class="time__weather">Weather sound <input class="time__sound" type="checkbox" checked></label>
+    <details class="time__info">
+      <summary>About automatic weather</summary>
+      <p id="weather-info"><a href="https://www.geojs.io/" target="_blank" rel="noreferrer">GeoJS</a> estimates your area by IP.
+      VPNs and mobile networks may show another area’s weather.
+      Effects use <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> data
+      (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>).</p>
+    </details>
   </div>`;
 
 export class TimePanel {
@@ -44,14 +58,13 @@ export class TimePanel {
     const find = (name) => this.root.querySelector(`.time__${name}`);
     [this.button, this.panel, this.slider, this.name, this.clock] = ['button', 'panel', 'slider', 'name', 'clock'].map(find);
     this.auto = find('auto');
-    this.weather = this.root.querySelector('.time__weather select');
     this.hours = [...this.root.querySelectorAll('[data-hour]')];
     parent.append(this.root);
     setupWeatherSound(find('sound'));
 
     this.button.addEventListener('click', () => (this.panel.hidden ? this.open() : this.close()));
     this.auto.addEventListener('click', setAutoTime);
-    this.weather.addEventListener('change', () => setWeather(this.weather.value));
+    setupLocalWeather(this.root.querySelector('.time__weather select'), find('status'));
     this.slider.addEventListener('input', () => setTime((Number(this.slider.value) + START) % DAY));
     for (const button of this.hours) button.addEventListener('click', () => setTime(Number(button.dataset.hour) * 60, { glide: true }));
     this.root.addEventListener('keydown', (event) => {
@@ -88,7 +101,6 @@ export class TimePanel {
     this.slider.value = (Math.round(minutes) - START + DAY) % DAY;
     this.slider.setAttribute('aria-valuetext', `${clock}, ${name}`);
     this.auto.setAttribute('aria-pressed', String(manualMinutes === null));
-    this.weather.value = light.weather;
     for (const button of this.hours) button.setAttribute('aria-pressed', String(Number(button.dataset.hour) * 60 === manualMinutes));
     // Lettering turns light once the wall is too dark for brown pencil, and
     // gets darker or lighter still as the wall comes close to that point.

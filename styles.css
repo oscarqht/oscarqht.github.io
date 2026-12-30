@@ -659,7 +659,13 @@ h2 {
 
 .time__hours button:hover { background: var(--button-over); }
 .time__hours button[aria-pressed="true"] { border-color: var(--accent); }
-.time__auto { grid-column: 1 / -1; }
+.time__auto {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+}
 .time__hours .time__auto[aria-pressed="true"] { background: var(--button-over); }
 
 .time__weather {
@@ -670,6 +676,24 @@ h2 {
   margin-top: 0.75rem;
 }
 
+.time__hours + .time__weather {
+  border-top: 1px solid var(--line);
+  padding-top: 1rem;
+  margin-top: 1rem;
+  font-weight: 600;
+}
+
+.time__status:not(.visually-hidden), .time__info {
+  margin-top: 0.5rem;
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.time__status { font-weight: 600; }
+.time__info summary { cursor: pointer; padding-block: 0.4rem; }
+.time__info a { color: var(--accent); text-decoration: underline; }
+
 .time__sound {
   width: 1.25rem;
   height: 1.25rem;
@@ -678,15 +702,36 @@ h2 {
   cursor: pointer;
 }
 
+.time__weather:has(select) { position: relative; }
+
+.time__weather:has(select)::after {
+  content: "";
+  position: absolute;
+  right: 0.875rem;
+  width: 0.4rem;
+  height: 0.4rem;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-0.1rem) rotate(45deg);
+  pointer-events: none;
+}
+
 .time__weather select {
   min-height: 2.75rem;
-  padding: 0.25rem 0.5rem;
+  padding: 0.25rem 0.75rem;
   border: 1.5px solid var(--line);
   border-radius: 0.8rem;
   color: var(--ink);
   background: var(--button);
   font: inherit;
   cursor: pointer;
+}
+
+@supports selector(:has(select)) {
+  .time__weather select {
+    appearance: none;
+    padding-right: 2.25rem;
+  }
 }
 
 /* ---------- Narrower screens ---------- */
