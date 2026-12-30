@@ -347,7 +347,7 @@ export class Room {
     let group = this.casts.get(stage);
     if (!group) {
       group = new THREE.Group();
-      const material = castMaterial(stage.shared, this.shade, stage.shared.uAt);
+      const material = castMaterial(this.shade, stage.shared.uAt);
       for (const { mesh } of Object.values(stage.parts)) {
         const copy = new THREE.Mesh(mesh.geometry.userData.coarse, material);
         copy.matrix = mesh.matrix;

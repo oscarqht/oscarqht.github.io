@@ -201,7 +201,7 @@ function flip({ stage, host }, { reverse = false, duration = 460 } = {}) {
   const end = { transformOrigin, transform: 'none' };
   const animation = canvas.animate(reverse ? [end, start] : [start, end], {
     duration,
-    easing: reverse ? 'cubic-bezier(.45,0,.55,1)' : 'cubic-bezier(.2,.9,.25,1.12)',
+    easing: reverse ? 'cubic-bezier(.45,0,.55,1)' : 'cubic-bezier(.2,.9,.25,1)',
     fill: reverse ? 'forwards' : 'none',
   });
   return animation.finished.then(() => animation, () => animation);
@@ -226,7 +226,6 @@ async function openViewer(index) {
   // The shelf stays lit behind, without the model that has just left it.
   shelfLight?.draw();
   shelfLight?.setSuspended(true);
-  world.stage.poke(1.4);
   sharpen(world);
   await flip(world);
   animating = false;
@@ -262,7 +261,6 @@ async function closeViewer() {
     w.stage?.setSuspended(false);
     w.stage?.setVisible(w.onScreen ?? true);
   });
-  world.stage.poke(0.9);
   current = -1;
   loadNearby();
   animating = false;
@@ -284,7 +282,6 @@ async function step(direction) {
   next.stage.setSuspended(false);
   fillViewer(next);
   putInViewer(next);
-  next.stage.poke(1.2);
   sharpen(next);
 }
 

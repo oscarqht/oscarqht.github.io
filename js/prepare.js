@@ -169,10 +169,8 @@ function leafPicture(size = 768) {
   return image;
 }
 
-// The jelly bends vertices, so a big flat triangle stays put while finer detail
-// on top of it moves. Split long edges, or a squeeze pushes windows inside
-// their walls and shows the unlit clay behind them. An edge is split by its
-// length alone, so neighbouring triangles always agree and no cracks open.
+// Split long edges and normalize the new vertex normals for the clay shading.
+// The split depends only on edge length so adjacent triangles stay joined.
 const LONGEST_EDGE = 0.15;
 
 function refine(pos, nor, tex, index) {

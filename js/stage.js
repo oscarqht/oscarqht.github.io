@@ -1,6 +1,5 @@
 // One interactive diorama: a model on its own canvas in live sun or moonlight,
-// water that refracts, focuses and mirrors it, drag-to-turn controls and a
-// springy jelly body.
+// water that refracts, focuses and mirrors it, and rigid drag-to-turn controls.
 
 import {
   CAUSTIC_SIZE, THREE, boltCloud, castMaterial, causticMaterial, clayMaterial, fallGeometry, fallMaterial, nearestMaterial, sharedUniforms, shieldGeometry, shieldMaterial, spriteCloud, waterGeometry, waterMaterial,
@@ -147,29 +146,10 @@ export class DioramaStage {
     // Motion state
     this.yaw = this.restYaw;
     this.yawVel = 0;
-    this.prevVel = 0;
-    this.lean = 0;
-    this.leanVel = 0;
-    this.twist = 0;
-    this.twistVel = 0;
-    this.nod = 0;
-    this.nodVel = 0;
-    this.squash = 0;
-    this.squashVel = 0;
-    this.squashTarget = 0;
-    this.press = 0;
-    this.pressVel = 0;
-    this.pressTarget = 0;
-    this.pressAt = new THREE.Vector3(0, 9, 0);
-    this.pressDir = new THREE.Vector3(0, -1, 0);
-    this.swayPhase = 0;
-    this.idleMix = 0;
     this.pitch = LAYOUTS.viewer.pitch;
-    this.prevPitch = this.pitch;
     this.pitchTarget = this.pitch;
     this.zoom = 1;
     this.zoomEased = 1;
-    this.lastTouch = -Infinity;
     this.lastT = 0;
     this.dirty = true;
     this.visible = true;
@@ -209,7 +189,7 @@ export class DioramaStage {
     this.live.add(this.liveSpin);
 
     this.clay = clayMaterial(shared, { paint: this.paint, sky: textureFrom(sky, { renderer }), lamps: textureFrom(lamps, { renderer }) });
-    this.cast = castMaterial(shared, this.shade);
+    this.cast = castMaterial(this.shade);
     this.nearest = nearestMaterial(shared);
     this.parts = {};
     for (const [name, geometry] of Object.entries(parts)) {
@@ -221,11 +201,6 @@ export class DioramaStage {
     for (const part of Object.values(this.parts)) {
       part.mesh.matrixAutoUpdate = false;
     }
-    // Subdivision adds vertices for the shader but leaves the unbent surface
-    // used by the raycaster unchanged. Pick against the original triangles.
-    this.pick = new THREE.Mesh(this.parts.static.mesh.geometry.userData.coarse, this.clay);
-    this.pick.matrixWorld = this.parts.static.mesh.matrixWorld;
-
     this.lampLight = Math.min(0.09, (world.lamps ?? []).reduce((sum, lamp) => sum + lamp[3], 0) * 0.011);
     if (world.water) {
       this.level = level;
@@ -286,7 +261,7 @@ export class DioramaStage {
     this.partMatrix = new THREE.Matrix4();
     this.m1 = new THREE.Matrix4();
     this.m2 = new THREE.Matrix4();
-    this.ray = new THREE.Raycaster();
+    this.propAxis = new THREE.Vector3();
     this.corner = new THREE.Vector3();
   }
 
@@ -334,7 +309,7 @@ export class DioramaStage {
       const a = (deg * Math.PI) / 180;
       const x = px + Math.cos(a) * off[0], y = py + Math.sin(a) * off[0], z = pz + off[2];
       // Spin about the shaft, then follow the plane.
-      m2.makeRotationAxis(this.ray.ray.direction.set(Math.cos(a), 0, -Math.sin(a)).normalize(), t * 3.4);
+      m2.makeRotationAxis(this.propAxis.set(Math.cos(a), 0, -Math.sin(a)).normalize(), t * 3.4);
       partMatrix.makeTranslation(x, z, -y).multiply(m2).multiply(m1.makeTranslation(-x, -z, y));
       prop.mesh.matrix.multiplyMatrices(plane.mesh.matrix, partMatrix);
       prop.mesh.matrixWorldNeedsUpdate = true;
@@ -354,12 +329,7 @@ export class DioramaStage {
     this.bindPointer(host);
     this.mode = mode;
     this.shade.sharp = mode === 'viewer';
-    if (mode === 'card') {
-      this.zoom = 1;
-      this.zoomEased = 1;
-    } else {
-      this.zoom = 1.12;
-    }
+    this.zoom = this.zoomEased = mode === 'card' ? 1 : 1.12;
     host.style.touchAction = mode === 'card' ? 'pan-y' : 'none';
     this.resizeObserver?.disconnect();
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -369,7 +339,7 @@ export class DioramaStage {
   }
 
   // The model is framed in its host, but the canvas reaches past it on every
-  // side (see styles.css), so nothing tall, wide or wobbling is cut off.
+  // side (see styles.css), so tall or wide scenery isn't cut off.
   resize() {
     if (!this.host) return;
     const { canvas } = this;
@@ -414,7 +384,7 @@ export class DioramaStage {
     cam.updateProjectionMatrix();
     this.fitDistance = place.away;
     this.fitTargetY = place.aim;
-    this.pitch = this.prevPitch = this.pitchTarget = place.tilt;
+    this.pitch = this.pitchTarget = place.tilt;
     this.at.x = place.x;
     this.at.z = place.z;
     this.shared.uTree.value.set(0, place.half);
@@ -516,20 +486,11 @@ export class DioramaStage {
     on('pointerup', (e) => this.onUp(e));
     on('pointercancel', (e) => this.onUp(e));
     on('lostpointercapture', (e) => this.onUp(e));
-    on('pointerenter', (e) => {
-      if (e.pointerType === 'mouse' && !this.pointers.size) this.poke(0.8);
-    });
     on('wheel', (e) => this.onWheel(e), { passive: false });
     // A press held while the model changes place never ends on the new host.
     this.pointers.clear();
     this.pinch = null;
     this.dragging = false;
-    this.squashTarget = this.pressTarget = 0;
-  }
-
-  touch() {
-    this.lastTouch = performance.now() / 1000;
-    this.dirty = true;
   }
 
   onDown(e) {
@@ -542,27 +503,10 @@ export class DioramaStage {
       this.dragged = false;
       this.dragging = true;
       this.yawVel = 0;
-      this.squashTarget = 0.05;
-      this.pressOn(e);
     } else if (this.pointers.size === 2 && this.mode === 'viewer') {
       const [a, b] = [...this.pointers.values()];
       this.pinch = { distance: Math.hypot(a.x - b.x, a.y - b.y), zoom: this.zoom };
     }
-    this.touch();
-  }
-
-  // Push a dimple into the clay where the pointer landed.
-  pressOn(e) {
-    if (reducedMotion()) return;
-    const box = this.canvas.getBoundingClientRect();
-    const at = new THREE.Vector2(((e.clientX - box.left) / box.width) * 2 - 1, 1 - ((e.clientY - box.top) / box.height) * 2);
-    this.camera.updateMatrixWorld();
-    this.ray.setFromCamera(at, this.camera);
-    const hit = this.ray.intersectObject(this.pick, false)[0];
-    if (!hit) return;
-    this.pressAt.copy(this.spin.worldToLocal(hit.point.clone()));
-    this.pressDir.copy(this.ray.ray.direction).applyAxisAngle(this.camera.up, -this.spin.rotation.y);
-    this.pressTarget = 0.2;
   }
 
   onMove(e) {
@@ -575,7 +519,7 @@ export class DioramaStage {
       const distance = Math.hypot(a.x - b.x, a.y - b.y);
       this.zoom = clamp(this.pinch.zoom * (distance / Math.max(1, this.pinch.distance)), ...LAYOUTS.viewer.zoom);
       this.dragged = true;
-      this.touch();
+      this.dirty = true;
       return;
     }
     const dx = e.clientX - p.x;
@@ -584,8 +528,6 @@ export class DioramaStage {
     p.y = e.clientY;
     if (Math.hypot(e.clientX - this.dragStart.x, e.clientY - this.dragStart.y) > 6 && !this.dragged) {
       this.dragged = true;
-      this.squashTarget = 0.02;
-      this.pressTarget = 0;
     }
     const now = performance.now();
     const dt = Math.max(8, now - this.lastMoveAt) / 1000;
@@ -597,7 +539,7 @@ export class DioramaStage {
     if (this.mode === 'viewer') {
       this.pitchTarget = clamp(this.pitchTarget + dy * k * 0.7, ...LAYOUTS.viewer.pitchRange);
     }
-    this.touch();
+    this.dirty = true;
   }
 
   onUp(e) {
@@ -607,18 +549,15 @@ export class DioramaStage {
     if (this.pointers.size < 2) this.pinch = null;
     if (this.pointers.size === 0) {
       this.dragging = false;
-      this.squashTarget = 0;
-      this.pressTarget = 0;
       if (performance.now() - this.lastMoveAt > 90) this.yawVel = 0;
     }
-    this.touch();
   }
 
   onWheel(e) {
     if (this.mode !== 'viewer') return;
     e.preventDefault();
     this.zoom = clamp(this.zoom * Math.exp(-e.deltaY * 0.0015), ...LAYOUTS.viewer.zoom);
-    this.touch();
+    this.dirty = true;
   }
 
   /** Was the last press a drag rather than a click? Resets the flag. */
@@ -628,19 +567,12 @@ export class DioramaStage {
     return dragged;
   }
 
-  /** A quick springy jiggle. */
-  poke(strength = 1) {
-    if (reducedMotion()) return;
-    this.squashVel -= strength;
-    this.dirty = true;
-  }
-
   /** Turn by keyboard. */
   nudge(dyaw, dpitch = 0) {
     if (reducedMotion()) this.yaw += dyaw;
     else this.yawVel += dyaw * 6;
     if (this.mode === 'viewer') this.pitchTarget = clamp(this.pitchTarget + dpitch, ...LAYOUTS.viewer.pitchRange);
-    this.touch();
+    this.dirty = true;
   }
 
   setVisible(visible) {
@@ -669,6 +601,7 @@ export class DioramaStage {
     const dt = this.lastT ? Math.min(0.05, t - this.lastT) : 1 / 60;
     this.lastT = t;
     const reduce = reducedMotion();
+    const turning = !this.dragging && !reduce && this.yawVel !== 0;
 
     if (this.dragging) {
       if (performance.now() - this.lastMoveAt > 60) this.yawVel *= Math.exp(-14 * dt);
@@ -680,47 +613,16 @@ export class DioramaStage {
       if (Math.abs(this.yawVel) < 0.003) this.yawVel = 0;
     }
 
-    const idle = !reduce && !this.dragging && t - this.lastTouch > 2.2 && this.yawVel === 0;
-    if (reduce) {
-      this.idleMix = 0;
-      if (this.shared.uTime.value !== 0) this.dirty = true;
-      this.lean = this.leanVel = this.twist = this.twistVel = this.nod = this.nodVel = 0;
-      this.squash = this.squashVel = this.press = this.pressVel = 0;
-    } else {
-      this.idleMix += ((idle ? 1 : 0) - this.idleMix) * (1 - Math.exp(-0.9 * dt));
-      this.swayPhase += dt * 0.5 * this.idleMix;
-      // The top lags behind changes in spin, then wobbles back.
-      const accel = this.yawVel - this.prevVel;
-      const spring = (key, push, stiffness, damping, limit, rest = 0) => {
-        this[key + 'Vel'] += push + (rest - this[key]) * stiffness * dt;
-        this[key + 'Vel'] *= Math.exp(-damping * dt);
-        this[key] = clamp(this[key] + this[key + 'Vel'] * dt, -limit, limit);
-      };
-      spring('lean', -accel * 0.2, 150, 5.5, 0.075);
-      spring('twist', accel * 0.62, 120, 4.6, 0.3);
-      spring('nod', (this.pitch - this.prevPitch) * -5, 150, 6, 0.06);
-      spring('press', 0, 260, 9, 0.3, this.pressTarget);
-      const breath = Math.sin(t * 2.1) * 0.006 * this.idleMix;
-      this.squashVel += (this.squashTarget + breath - this.squash) * 230 * dt;
-      this.squashVel *= Math.exp(-8.5 * dt);
-      this.squash = clamp(this.squash + this.squashVel * dt, -0.12, 0.14);
-    }
-    this.prevVel = this.yawVel;
-    this.prevPitch = this.pitch;
-
+    const settling = this.pitch !== this.pitchTarget || this.zoomEased !== this.zoom;
     const ease = 1 - Math.exp(-12 * dt);
     this.pitch += (this.pitchTarget - this.pitch) * ease;
     this.zoomEased += (this.zoom - this.zoomEased) * ease;
 
-    // The idle breathing itself reaches ~0.013 units/s. It shouldn't keep
-    // the model, its reflections and all the room shadows at drag speed.
-    const settled = !this.dragging && this.yawVel === 0 && Math.abs(this.squashVel) < (idle ? 0.02 : 0.002)
-      && Math.abs(this.leanVel) < 0.002 && Math.abs(this.twistVel) < 0.004 && Math.abs(this.pressVel) < 0.002 && Math.abs(this.nodVel) < 0.002
-      && Math.abs(this.pitchTarget - this.pitch) < 0.0005 && Math.abs(this.zoom - this.zoomEased) < 0.0005;
-    if (settled && !this.needsDraw) {
-      // Nothing to animate when motion is reduced; idle sway runs at ~30 fps.
-      if (reduce || !idleFrame) return false;
-    }
+    if (Math.abs(this.pitchTarget - this.pitch) < 0.0005) this.pitch = this.pitchTarget;
+    if (Math.abs(this.zoom - this.zoomEased) < 0.0005) this.zoomEased = this.zoom;
+
+    // Resting scenes still draw their live effects at the shared idle cadence.
+    if (!this.needsDraw && !turning && !settling && (reduce || !idleFrame)) return false;
     this.dirty = false;
     this.draw(reduce ? 0 : t);
     return true;
@@ -728,7 +630,7 @@ export class DioramaStage {
 
   draw(t = reducedMotion() ? 0 : performance.now() / 1000) {
     const { renderer, camera, shared } = this;
-    const yaw = this.yaw + this.turn + Math.sin(this.swayPhase) * 0.14 * this.idleMix;
+    const yaw = this.yaw + this.turn;
     this.spin.rotation.y = this.liveSpin.rotation.y = yaw;
     this.float(t);
     this.bolts?.fire(t);
@@ -736,19 +638,9 @@ export class DioramaStage {
     this.spin.updateMatrixWorld(true);
 
     shared.uTime.value = t;
-    shared.uJelly.value.set(this.lean, this.squash, this.twist, this.nod);
     shared.uYaw.value.set(Math.cos(yaw), Math.sin(yaw));
     shared.uBeside.value.set(...(this.shades?.[shared.uSun.value.x < 0 ? 0 : 1] ?? [0, 0, 0, 0]));
     this.drawnLight = daylight.version;
-    const poke = shared.uPoke.value;
-    poke.set(this.pressAt.x, this.pressAt.y, this.pressAt.z, 0);
-    const c = Math.cos(yaw), s = Math.sin(yaw);
-    poke.x = this.pressAt.x * c + this.pressAt.z * s;
-    poke.z = -this.pressAt.x * s + this.pressAt.z * c;
-    poke.w = this.press;
-    const dir = shared.uPokeDir.value;
-    dir.set(this.pressDir.x * c + this.pressDir.z * s, this.pressDir.y, -this.pressDir.x * s + this.pressDir.z * c);
-
     this.solid.overrideMaterial = this.cast;
     this.shade.render(renderer, this.solid, [[0, 1.75, 0, 3.5]]);
     this.solid.overrideMaterial = null;
@@ -800,7 +692,7 @@ export class DioramaStage {
   // The view through the water is only needed where there is water.
   frameWater(yaw) {
     const { behind, camera, corner } = this, pool = this.shared.uPool.value, depths = this.shared.uDepths.value;
-    const c = Math.cos(yaw), s = Math.sin(yaw), slack = 0.2; // room for a wobble
+    const c = Math.cos(yaw), s = Math.sin(yaw), slack = 0.2; // margin for refraction
     let x0 = 1, x1 = 0, y0 = 1, y1 = 0;
     for (const px of [pool.x - slack, pool.y + slack]) for (const pz of [pool.z - slack, pool.w + slack]) for (const py of [depths.x - slack, depths.y + slack]) {
       corner.set(px * c + pz * s, py, -px * s + pz * c).project(camera);
@@ -817,12 +709,11 @@ export class DioramaStage {
 
   /** Render a still at the resting angle and return it as a PNG data URL. */
   capture() {
-    const saved = {};
-    for (const k of ['yaw', 'idleMix', 'squash', 'lean', 'twist', 'nod', 'press']) saved[k] = this[k];
-    Object.assign(this, { yaw: this.restYaw, idleMix: 0, squash: 0, lean: 0, twist: 0, nod: 0, press: 0 });
+    const yaw = this.yaw;
+    this.yaw = this.restYaw;
     this.draw(0);
     const url = this.canvas.toDataURL('image/png');
-    Object.assign(this, saved);
+    this.yaw = yaw;
     this.dirty = true;
     return url;
   }

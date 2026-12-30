@@ -1,33 +1,12 @@
 // Shaders for the dioramas. Blender bakes the paint, the soft light of the room
 // and the glow of the lamps; these add what has to be live: sun and moon with
-// their shadows, the jelly wobble, a soft sheen, and clear water that bends,
+// their shadows, a soft sheen, and clear water that bends,
 // tints, focuses and mirrors the light around it.
 
 import * as THREE from './vendor/three.bundle.min.js';
 import { DEVELOP, SHADE, SUNLIGHT, WALL_Z, WAVES, lightUniforms } from './sunlight.js';
 
 export { THREE };
-
-// Every material bends with the same jelly, so nothing slides apart.
-const JELLY = /* glsl */ `
-  uniform vec4 uJelly; // lean, squash, twist, nod
-  uniform vec4 uPoke;  // world position, strength
-  uniform vec3 uPokeDir;
-  vec3 jelly(vec3 w) {
-    float h = clamp(w.y / 4.2, 0.0, 1.15);
-    float d = length(w - uPoke.xyz);
-    w += uPokeDir * uPoke.w * exp(-d * d * 3.2) * smoothstep(0.0, 0.5, w.y);
-    float a = uJelly.z * h * (0.6 + 0.4 * h);
-    float c = cos(a), s = sin(a);
-    w.xz = mat2(c, -s, s, c) * w.xz;
-    w.xz *= 1.0 + uJelly.y * (0.3 + 0.85 * sin(min(h, 1.0) * 3.1416));
-    w.y *= 1.0 - uJelly.y;
-    float k = 4.2 * pow(h, 1.6);
-    w.x += uJelly.x * k;
-    w.z += uJelly.w * k;
-    return w;
-  }
-`;
 
 const NOISE = /* glsl */ `
   float hash(vec2 p) { p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
@@ -64,15 +43,13 @@ const CLAY_VERTEX = /* glsl */ `
   varying vec3 vN, vW, vP, vL; // normal, where it is drawn, where it stands, in the model
   uniform float uMirror; // water level for the reflection pass, or -1
   invariant gl_Position;
-  ${JELLY}
   void main() {
     vUv = uv;
     vL = position;
     vec4 w = modelMatrix * vec4(position, 1.0);
     vN = normalize(mat3(modelMatrix) * normal);
-    w.xyz = jelly(w.xyz);
     vP = w.xyz;
-    if (uMirror > 0.0) w.y = 2.0 * uMirror * (1.0 - uJelly.y) - w.y;
+    if (uMirror > 0.0) w.y = 2.0 * uMirror - w.y;
     vW = w.xyz;
     gl_Position = projectionMatrix * viewMatrix * w;
   }
@@ -163,9 +140,6 @@ const CLAY_FRAGMENT = /* glsl */ `
 export function sharedUniforms() {
   return {
     ...lightUniforms,
-    uJelly: { value: new THREE.Vector4() },
-    uPoke: { value: new THREE.Vector4() },
-    uPokeDir: { value: new THREE.Vector3(0, -1, 0) },
     uMirror: { value: -1 },
     uScreen: { value: 1 },
     uTime: { value: 0 },
@@ -194,10 +168,10 @@ export function nearestMaterial(shared) {
 }
 
 /** Draws distance from the sun, for shadows. `at` moves a model along the shelf. */
-export function castMaterial(shared, map, at = { value: new THREE.Vector3() }) {
+export function castMaterial(map, at = { value: new THREE.Vector3() }) {
   return new THREE.ShaderMaterial({
-    uniforms: { ...shared, uShade: map.uniforms.uShade, uCastAt: at },
-    vertexShader: `uniform mat4 uShade; uniform vec3 uCastAt; ${JELLY} void main() { gl_Position = uShade * vec4(jelly((modelMatrix * vec4(position, 1.0)).xyz) + uCastAt, 1.0); }`,
+    uniforms: { uShade: map.uniforms.uShade, uCastAt: at },
+    vertexShader: `uniform mat4 uShade; uniform vec3 uCastAt; void main() { gl_Position = uShade * vec4((modelMatrix * vec4(position, 1.0)).xyz + uCastAt, 1.0); }`,
     fragmentShader: 'void main() { gl_FragColor = vec4(gl_FragCoord.z); }',
     blending: THREE.NoBlending,
     side: THREE.DoubleSide,
@@ -298,14 +272,12 @@ const LIVE_VERTEX = /* glsl */ `
   varying vec3 vN, vW, vL, vLN;
   varying vec2 vUv;
   varying float vEye;
-  ${JELLY}
   void main() {
     vUv = uv;
     vL = position;
     vLN = normal;
     vec4 w = modelMatrix * vec4(position, 1.0);
     vN = normalize(mat3(modelMatrix) * normal);
-    w.xyz = jelly(w.xyz);
     vW = w.xyz;
     vec4 mv = viewMatrix * w;
     vEye = -mv.z;
@@ -662,9 +634,8 @@ export function boltCloud(shared, { ports, bursts }, carrier) {
       uniform float uAge[${ports.length}];
       varying vec2 vP;
       varying float vLong, vWide, vKind, vFade, vSeed;
-      ${JELLY}
       float rnd(float k) { return fract(sin(info.w * 12.9898 + k * 78.233) * 43758.5453); }
-      vec4 seen(vec3 p) { return viewMatrix * vec4(jelly((modelMatrix * vec4(p, 1.0)).xyz), 1.0); }
+      vec4 seen(vec3 p) { return viewMatrix * (modelMatrix * vec4(p, 1.0)); }
       void main() {
         int port = int(info.x + 0.5);
         float kind = info.z, big = port == 0 ? 1.7 : 1.0;
@@ -805,7 +776,6 @@ export function spriteCloud(shared, items, { mode, pixel = 1 }) {
       uniform float uTime;
       varying vec2 vC;
       varying float vFade, vSeed;
-      ${JELLY}
       void main() {
         vC = corner;
         float size = info.x, s = info.y, fade = 1.0, a = 0.0;
@@ -813,7 +783,7 @@ export function spriteCloud(shared, items, { mode, pixel = 1 }) {
         ${moves[mode]}
         vFade = fade;
         vSeed = s;
-        vec4 mv = viewMatrix * vec4(jelly((modelMatrix * vec4(p, 1.0)).xyz), 1.0);
+        vec4 mv = viewMatrix * (modelMatrix * vec4(p, 1.0));
         vec2 q = mat2(cos(a), -sin(a), sin(a), cos(a)) * corner * size;
         mv.xy += q${mode === 'fire' ? ' * vec2(1.0, 1.75)' : ''};
         ${mode === 'glow' || mode === 'jet' ? 'mv.z += 0.12;' : ''}
