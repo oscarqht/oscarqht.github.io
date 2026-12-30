@@ -2,7 +2,7 @@
 
 **A shelf of tiny worlds** is Oscar's personal project portfolio, published with GitHub Pages.
 
-Each project is a small clay-like model on one of two wooden shelves. Drag one to turn it: the body lags behind, twists and wobbles like jelly. Click or tap it to open a larger view with tilt and zoom.
+Each project is a small clay-like model on one of two wooden shelves. Drag one to turn it as a solid piece. A quick drag keeps it spinning briefly after release. Click or tap it to open a larger view with tilt and zoom.
 
 | Project | Diorama | Repository |
 | --- | --- | --- |
@@ -43,9 +43,9 @@ Each project is a small clay-like model on one of two wooden shelves. Drag one t
 - **Shield and fire:** also drawn live. The shield is a clear blue shell that gets denser towards its outline, and the flames and smoke are flat pictures made of moving noise that always face the viewer. Okimora's ports fire at random around the soldiers. The Blender scene works out beforehand what each bolt hits, so the sparks fly from the right spot and no soldier is hit.
 - **Shelves:** a single camera looks at a whole shelf, and each model is drawn through its own window onto that view. Three models share the upper shelf, and two the lower one. `styles.css` holds the camera and each model's place; it draws the wood, and `js/stage.js` and `js/room.js` read the same numbers to place the models and the light. Phones give each model its own short shelf.
 - **Scrolling:** the shelves keep their size and the page scrolls when they don't fit. The light is drawn onto the page itself, so windows, leaves and shadows stay on the wall and the wood. Between two shelves the pattern on the wall runs on without a seam.
-- **Jelly:** every material shares one vertex shader that leans, twists, squashes and dents the model.
+- **Model motion:** the miniature holds its angle at rest, while effects such as rippling water and fire keep moving. Opening and closing the viewer smoothly moves the miniature between the shelf and the enlarged view.
 - **Keyboard:** Tab to a diorama, use ←/→ to turn it, and Enter to open it. In the larger view, ↑/↓ tilt it and Esc returns to the page.
-- **Reduced motion:** with `prefers-reduced-motion`, the sway, wobble and spin momentum are off, and the water, the leaves and their shadows stand still, and Okimora holds its fire.
+- **Reduced motion:** with `prefers-reduced-motion`, the viewer opens and closes instantly, momentum is off, water and leaf shadows hold still, and Okimora holds its fire.
 - **Fallback:** without WebGL or JavaScript, each diorama shows a still image of itself.
 
 ## Structure
@@ -54,7 +54,7 @@ Each project is a small clay-like model on one of two wooden shelves. Drag one t
 index.html                    Page markup and the enlarged viewer dialog
 styles.css                    All styling
 js/main.js                    Loads each world when it nears the screen and runs the viewer
-js/stage.js                   Rendering passes, framing, drag controls and jelly motion
+js/stage.js                   Rendering passes, framing, drag controls and rigid rotation
 js/materials.js               Shaders: clay, water, waterfall, shield, bolts, glows, fire
 js/daylight.js                The hours: where the sun and moon stand and the colour of their light
 js/sunlight.js                Shared light: window, leaves, beams, shadows and waves

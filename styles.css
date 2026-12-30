@@ -307,8 +307,8 @@ main {
 
 @keyframes room-light { from { opacity: 0; } }
 
-/* Both reach past the box they are framed in, so treetops, palm leaves and
-   wobbles are never cut off. js/stage.js reads this overhang from here. */
+/* Both reach past the box they are framed in, so treetops and palm leaves
+   have room as the model turns. js/stage.js reads this overhang from here. */
 .diorama__poster,
 .diorama__canvas {
   position: absolute;

@@ -108,8 +108,8 @@ async function model(url) {
   const meshes = [];
   gltf.scene.traverse((node) => { if (node.isMesh) meshes.push(node); });
   for (const node of meshes) {
-    // Unpack the compact attributes into world units, so shaders and picking
-    // can use positions directly.
+    // Unpack the compact attributes into world units, so shaders can use
+    // positions directly.
     const source = node.geometry;
     const geometry = new THREE.BufferGeometry();
     const p = source.attributes.position, n = source.attributes.normal, uv = source.attributes.uv;
