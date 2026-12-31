@@ -6,6 +6,7 @@ import { WORLDS, loadWorld, loadSharpPaint } from './worlds.js';
 import { Room } from './room.js';
 import { prepareLeaves } from './sunlight.js';
 import { TimePanel } from './time-panel.js';
+import { bindShelf, stopShelf } from './shelf.js';
 
 const worlds = [];
 const viewer = document.querySelector('.viewer');
@@ -34,7 +35,7 @@ function boot() {
       world.onScreen = entry.isIntersecting;
       if (world.stage && current !== world.index) world.stage.setVisible(entry.isIntersecting);
     }
-  }, { rootMargin: '0px 0px 128px' });
+  }, { rootMargin: '96px 0px 192px' });
 
   document.querySelectorAll('.world[data-world]').forEach((el) => {
     const host = el.querySelector('.diorama');
@@ -55,6 +56,9 @@ function boot() {
   if (!worlds.length) return;
   // Handy for poking at the dioramas from the browser console.
   window.__tinyWorlds = worlds;
+  document.documentElement.classList.add('has-3d');
+  document.querySelector('.lede span').hidden = false;
+  bindShelf(document.querySelector('.page'), pickWorld, reducedMotion);
 
   timePanel = new TimePanel(document.body);
   shelfLight = lightUp({ parent: worlds[0].host, worlds });
@@ -72,7 +76,7 @@ function boot() {
     if (!timePanel.close()) closeViewer();
   });
   viewer.addEventListener('keydown', (event) => {
-    if (current < 0 || timePanel.root.contains(event.target)) return;
+    if (current < 0 || animating || timePanel.root.contains(event.target)) return;
     const keys = { ArrowLeft: [-0.35, 0], ArrowRight: [0.35, 0], ArrowUp: [0, -0.12], ArrowDown: [0, 0.12] };
     const move = keys[event.key];
     if (move) {
@@ -127,7 +131,8 @@ function bring(world) {
   const { el, host, stage } = world;
   host.setAttribute('role', 'button');
   host.tabIndex = 0;
-  host.setAttribute('aria-label', `${world.title} diorama. Drag or use the arrow keys to turn it; press Enter to take a closer look.`);
+  host.setAttribute('aria-label', `${world.title} diorama. Left and right arrows turn all shelves. Press Enter to open this model.`);
+  host.setAttribute('aria-haspopup', 'dialog');
   putOnShelf(world);
   stage.setVisible(world.onScreen ?? true);
   stage.setSuspended(current >= 0);
@@ -135,29 +140,28 @@ function bring(world) {
   if (!stage.visible && !stage.suspended) stage.draw();
   // Reveal the canvas once its first frame is on screen.
   requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('is-3d')));
-  document.documentElement.classList.add('has-3d');
   // If the GPU drops the context, fall back to the still.
   stage.canvas.addEventListener('webglcontextlost', () => el.classList.remove('is-3d'));
 
-  host.addEventListener('click', (event) => {
-    if (stage.consumeDrag()) {
-      event.preventDefault();
-      return;
-    }
-    openViewer(world.index);
-  });
   host.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       openViewer(world.index);
-      return;
-    }
-    const turn = { ArrowLeft: -0.35, ArrowRight: 0.35 }[event.key];
-    if (turn) {
-      event.preventDefault();
-      stage.nudge(turn);
     }
   });
+}
+
+function pickWorld(event) {
+  const { clientX: x, clientY: y } = event;
+  const cards = worlds.filter((w) => w.stage?.visible && w.el.classList.contains('is-3d'));
+  // Assistive clicks target the button directly. Allow taps in small gaps
+  // (water, grass or the open sky between two towers) near a model's centre.
+  const hit = event.detail === 0 ? worlds.find((w) => w.host.contains(event.target) && w.stage)
+    : cards.find((w) => w.stage.hit(x, y)) ?? cards.find(({ host }) => {
+      const spot = shelfSpot(host);
+      return Math.hypot(x - spot.x, y - spot.y) < 1.65 * spot.unit;
+    });
+  if (hit) openViewer(hit.index);
 }
 
 /** The enlarged view gets a sharper texture where the screen can show it. */
@@ -204,11 +208,13 @@ function flip({ stage, host }, { reverse = false, duration = 460 } = {}) {
     easing: reverse ? 'cubic-bezier(.45,0,.55,1)' : 'cubic-bezier(.2,.9,.25,1)',
     fill: reverse ? 'forwards' : 'none',
   });
+  if (reverse) stage.returnToShelf(animation);
   return animation.finished.then(() => animation, () => animation);
 }
 
 async function openViewer(index) {
   if (animating || current >= 0) return;
+  stopShelf();
   animating = true;
   const world = worlds[index];
   current = opened = index;

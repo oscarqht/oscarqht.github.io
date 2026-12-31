@@ -7,6 +7,7 @@ import {
 import { Anime } from './anime.js';
 import { light as daylight } from './daylight.js';
 import { ShadeMap } from './sunlight.js';
+import { coast, shelf } from './shelf.js';
 
 const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 export const reducedMotion = () => motionQuery.matches;
@@ -50,24 +51,32 @@ export function placeOn(host) {
   const css = getComputedStyle(host);
   const place = {};
   for (const name of ['x', 'z', 'span', 'half', 'away', 'aim', 'tilt']) place[name] = parseFloat(css.getPropertyValue(`--${name}`));
-  place.unit = host.clientWidth / place.span;
+  place.unit = host.getBoundingClientRect().width / place.span;
   return place;
 }
 
 // Height of the point that stays put while a model flies to or from the viewer.
 const MIDDLE = 1.2;
 
-/** Where a model's middle appears on the shelf, and the size of one unit there. */
-export function shelfSpot(host) {
-  const { x, z, away, aim, tilt, unit } = placeOn(host);
-  const box = host.getBoundingClientRect();
+// Project the model's middle relative to the centre of its unturned card.
+function project({ x, z, away, aim, tilt, unit }) {
   const y = MIDDLE - aim;
-  const near = away / (away - y * Math.sin(tilt) - z * Math.cos(tilt));
+  const across = x * shelf.cos + z * shelf.sin;
+  const depth = z * shelf.cos - x * shelf.sin;
+  const size = unit * away / (away - y * Math.sin(tilt) - depth * Math.cos(tilt));
   return {
-    x: box.left + box.width / 2 + x * unit * (near - 1),
-    y: box.top + box.height / 2 - (y * Math.cos(tilt) - z * Math.sin(tilt)) * unit * near,
-    unit: unit * near,
+    x: across * size - x * unit,
+    y: (depth * Math.sin(tilt) - y * Math.cos(tilt)) * size,
+    unit: size,
   };
+}
+
+export function shelfSpot(host) {
+  const spot = project(placeOn(host));
+  const box = host.getBoundingClientRect();
+  spot.x += box.left + box.width / 2;
+  spot.y += box.top + box.height / 2;
+  return spot;
 }
 
 const clamp = THREE.MathUtils.clamp;
@@ -106,6 +115,7 @@ export const sharpness = () => pace.scale;
 let lastIdleFrame = 0;
 function tick(now) {
   rafId = requestAnimationFrame(tick);
+  coast(now, reducedMotion());
   // Keep resting cards in sync so they don't take turns redrawing the room.
   const idleFrame = now - lastIdleFrame >= 32;
   if (idleFrame) lastIdleFrame = now;
@@ -159,7 +169,6 @@ export class DioramaStage {
     this.suspended = false;
     this.pointers = new Map();
     this.dragging = false;
-    this.dragged = false;
 
     this.mode = 'card';
     this.width = 0;
@@ -332,11 +341,21 @@ export class DioramaStage {
     if (!rafId) rafId = requestAnimationFrame(tick);
     this.host = host;
     this.beside = beside;
-    this.bindPointer(host);
     this.mode = mode;
+    this.returning = null;
+    this.listening?.abort();
+    this.pointers.clear();
+    this.pinch = null;
+    this.dragging = false;
+    this.yawVel = 0;
+    this.yaw = this.restYaw;
+    if (mode === 'viewer') {
+      this.canvas.style.translate = '';
+      this.bindPointer(host);
+    }
     this.shade.sharp = mode === 'viewer';
     this.zoom = this.zoomEased = mode === 'card' ? 1 : 1.12;
-    host.style.touchAction = mode === 'card' ? 'pan-y' : 'none';
+    if (mode === 'viewer') host.style.touchAction = 'none';
     this.resizeObserver?.disconnect();
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(host);
@@ -365,10 +384,13 @@ export class DioramaStage {
     this.behind?.setSize(pw, ph);
     this.mirror?.setSize(Math.max(1, pw >> 1), Math.max(1, ph >> 1));
     this.anime?.setSize(pw, ph);
-    if (this.mode === 'card') this.stand();
-    else this.fit();
-    // The camera looks at the middle of the shelf, which may be beside the host.
-    this.camera.setViewOffset(w, h, canvas.offsetLeft + this.place.x * (this.place.unit ?? 0), canvas.offsetTop, cw, ch);
+    if (this.mode === 'card') {
+      this.window = { left: canvas.offsetLeft, top: canvas.offsetTop, cw, ch };
+      this.stand();
+    } else {
+      this.fit();
+      this.camera.setViewOffset(w, h, canvas.offsetLeft, canvas.offsetTop, cw, ch);
+    }
     this.dirty = true;
   }
 
@@ -376,7 +398,9 @@ export class DioramaStage {
   // off the camera instead.
   placeCamera(distance, targetY, pitch) {
     this.target.set(-this.place.x, targetY, -this.place.z);
-    this.camera.position.set(0, Math.sin(pitch) * distance, Math.cos(pitch) * distance).add(this.target);
+    const radius = Math.cos(pitch) * distance;
+    const angle = this.mode === 'card' ? shelf.angle : 0;
+    this.camera.position.set(-Math.sin(angle) * radius, Math.sin(pitch) * distance, Math.cos(angle) * radius).add(this.target);
     this.camera.lookAt(this.target);
     this.camera.updateMatrixWorld();
   }
@@ -384,11 +408,8 @@ export class DioramaStage {
   // Take this model's place on the shelf.
   stand() {
     const place = this.place = placeOn(this.host);
-    const cam = this.camera;
-    cam.clearViewOffset();
-    cam.fov = THREE.MathUtils.radToDeg(2 * Math.atan(this.height / 2 / (place.away * place.unit)));
-    cam.aspect = this.width / this.height;
-    cam.updateProjectionMatrix();
+    this.camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(this.height / (2 * place.away * place.unit)));
+    this.frameCard();
     this.fitDistance = place.away;
     this.fitTargetY = place.aim;
     this.pitch = this.pitchTarget = place.tilt;
@@ -405,6 +426,18 @@ export class DioramaStage {
     this.turn = 0;
   }
 
+  // Move the canvas window with its model. Offset the lens by exactly the
+  // same amount, keeping a single vanishing point for the whole board.
+  frameCard() {
+    const { place, camera, width, height } = this;
+    const { left, top, cw, ch } = this.window;
+    const { x, y } = project(place);
+    this.canvas.style.translate = `${x}px ${y}px`;
+    camera.setViewOffset(width, height, left + x + place.x * place.unit, top + y, cw, ch);
+    this.angle = shelf.angle;
+    this.dirty = true;
+  }
+
   // Find the camera distance and aim that fit the shared outline into the
   // host, with the base resting a fixed distance above the bottom edge.
   fit() {
@@ -412,7 +445,10 @@ export class DioramaStage {
     const cam = this.camera;
     // Models at the ends of the shelf are seen from one side. Keep facing that
     // side, so nothing jumps when the model leaves the shelf.
-    if (this.place.unit) this.turn = Math.atan2(this.place.x, this.place.away * Math.cos(this.place.tilt) - this.place.z);
+    if (this.place.unit) {
+      const radius = this.place.away * Math.cos(this.place.tilt);
+      this.turn = Math.atan2(this.place.x + radius * shelf.sin, radius * shelf.cos - this.place.z);
+    }
     this.place = { x: 0, z: 0 };
     this.shades = null;
     cam.clearViewOffset();
@@ -481,10 +517,17 @@ export class DioramaStage {
 
   /* ---------- Input ---------- */
 
-  // Listen on the host: the canvas overlaps captions and neighbouring models,
-  // which must stay clickable.
+  // The canvas can now reach into another card. Pick through its own lens.
+  hit(x, y) {
+    const box = this.canvas.getBoundingClientRect();
+    const point = { x: (x - box.left) * 2 / box.width - 1, y: 1 - (y - box.top) * 2 / box.height };
+    if (Math.abs(point.x) > 1 || Math.abs(point.y) > 1) return false;
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(point, this.camera);
+    return ray.intersectObject(this.spin).length > 0;
+  }
+
   bindPointer(host) {
-    this.listening?.abort();
     this.listening = new AbortController();
     const { signal } = this.listening;
     const on = (type, handler, options) => host.addEventListener(type, handler, { signal, ...options });
@@ -494,10 +537,6 @@ export class DioramaStage {
     on('pointercancel', (e) => this.onUp(e));
     on('lostpointercapture', (e) => this.onUp(e));
     on('wheel', (e) => this.onWheel(e), { passive: false });
-    // A press held while the model changes place never ends on the new host.
-    this.pointers.clear();
-    this.pinch = null;
-    this.dragging = false;
   }
 
   onDown(e) {
@@ -505,12 +544,10 @@ export class DioramaStage {
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try { this.host.setPointerCapture(e.pointerId); } catch { /* not capturable */ }
     if (this.pointers.size === 1) {
-      this.dragStart = { x: e.clientX, y: e.clientY };
       this.lastMoveAt = performance.now();
-      this.dragged = false;
       this.dragging = true;
       this.yawVel = 0;
-    } else if (this.pointers.size === 2 && this.mode === 'viewer') {
+    } else if (this.pointers.size === 2) {
       const [a, b] = [...this.pointers.values()];
       this.pinch = { distance: Math.hypot(a.x - b.x, a.y - b.y), zoom: this.zoom };
     }
@@ -525,7 +562,6 @@ export class DioramaStage {
       const [a, b] = [...this.pointers.values()];
       const distance = Math.hypot(a.x - b.x, a.y - b.y);
       this.zoom = clamp(this.pinch.zoom * (distance / Math.max(1, this.pinch.distance)), ...LAYOUTS.viewer.zoom);
-      this.dragged = true;
       this.dirty = true;
       return;
     }
@@ -533,9 +569,6 @@ export class DioramaStage {
     const dy = e.clientY - p.y;
     p.x = e.clientX;
     p.y = e.clientY;
-    if (Math.hypot(e.clientX - this.dragStart.x, e.clientY - this.dragStart.y) > 6 && !this.dragged) {
-      this.dragged = true;
-    }
     const now = performance.now();
     const dt = Math.max(8, now - this.lastMoveAt) / 1000;
     this.lastMoveAt = now;
@@ -543,9 +576,7 @@ export class DioramaStage {
     const dyaw = dx * k;
     this.yaw += dyaw;
     this.yawVel = this.yawVel * 0.5 + (dyaw / dt) * 0.5;
-    if (this.mode === 'viewer') {
-      this.pitchTarget = clamp(this.pitchTarget + dy * k * 0.7, ...LAYOUTS.viewer.pitchRange);
-    }
+    this.pitchTarget = clamp(this.pitchTarget + dy * k * 0.7, ...LAYOUTS.viewer.pitchRange);
     this.dirty = true;
   }
 
@@ -561,25 +592,26 @@ export class DioramaStage {
   }
 
   onWheel(e) {
-    if (this.mode !== 'viewer') return;
     e.preventDefault();
     this.zoom = clamp(this.zoom * Math.exp(-e.deltaY * 0.0015), ...LAYOUTS.viewer.zoom);
     this.dirty = true;
-  }
-
-  /** Was the last press a drag rather than a click? Resets the flag. */
-  consumeDrag() {
-    const dragged = this.dragged;
-    this.dragged = false;
-    return dragged;
   }
 
   /** Turn by keyboard. */
   nudge(dyaw, dpitch = 0) {
     if (reducedMotion()) this.yaw += dyaw;
     else this.yawVel += dyaw * 6;
-    if (this.mode === 'viewer') this.pitchTarget = clamp(this.pitchTarget + dpitch, ...LAYOUTS.viewer.pitchRange);
+    this.pitchTarget = clamp(this.pitchTarget + dpitch, ...LAYOUTS.viewer.pitchRange);
     this.dirty = true;
+  }
+
+  // Unwind the viewer's rotation by the shortest path as the model shrinks.
+  returnToShelf(animation) {
+    this.listening.abort();
+    this.yawVel = 0;
+    this.zoom = this.zoomEased;
+    const angle = this.yaw - this.restYaw;
+    this.returning = { animation, yaw: Math.atan2(Math.sin(angle), Math.cos(angle)), pitch: this.pitch };
   }
 
   setVisible(visible) {
@@ -604,6 +636,7 @@ export class DioramaStage {
       return false;
     }
     if (this.scale !== pace.scale) this.resize();
+    if (this.mode === 'card' && this.angle !== shelf.angle) this.frameCard();
     const t = now / 1000;
     const dt = this.lastT ? Math.min(0.05, t - this.lastT) : 1 / 60;
     this.lastT = t;
@@ -620,6 +653,13 @@ export class DioramaStage {
       if (Math.abs(this.yawVel) < 0.003) this.yawVel = 0;
     }
 
+    if (this.returning) {
+      const { animation, yaw, pitch } = this.returning;
+      const k = animation.effect.getComputedTiming().progress ?? 0;
+      this.yaw = this.restYaw + yaw * (1 - k);
+      this.pitch = this.pitchTarget = pitch + (LAYOUTS.viewer.pitch - pitch) * k;
+      this.dirty = true;
+    }
     const settling = this.pitch !== this.pitchTarget || this.zoomEased !== this.zoom;
     const ease = 1 - Math.exp(-12 * dt);
     this.pitch += (this.pitchTarget - this.pitch) * ease;

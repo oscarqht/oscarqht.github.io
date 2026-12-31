@@ -7,18 +7,16 @@ import { THREE, castMaterial } from './materials.js';
 import { light as daylight } from './daylight.js';
 import { SHADE, SUNLIGHT, ShadeMap, WALL_Z, WAVES, lightUniforms } from './sunlight.js';
 import { placeOn, reducedMotion, sharpness, surroundings } from './stage.js';
+import { shelf } from './shelf.js';
 
 const MOST = 6; // models, and boards on a phone
-// Between two boards the wall is seen straight on: from the back edge of the
-// upper board, and from just above the models on the lower one, in units above
-// the middle of each view. Otherwise the pattern would kink where they meet.
-const BACK = 1.2, OVER = 4;
 // Move the light in whole strips, leaving at least one above and below the screen.
 const STRIP = 128;
 
 const FRAGMENT = /* glsl */ `
   uniform float uTime, uScale, uHeight, uHalf, uFloor;
   uniform vec3 uView; // distance to the point the camera looks at, then its tilt
+  uniform vec2 uOrbit;
   uniform int uBoards, uModels;
   uniform vec4 uBoard[${MOST}];  // middle on the page x and y, pixels per unit, height
   uniform vec3 uAim[${MOST}];    // the point the camera looks at
@@ -41,17 +39,26 @@ const FRAGMENT = /* glsl */ `
   void look(int i, vec2 px, out vec3 eye, out vec3 ray) {
     vec2 o = (px - uBoard[i].xy) / uBoard[i].z;
     vec3 up = vec3(0.0, uView.z, -uView.y), back = vec3(0.0, uView.y, uView.z);
-    eye = uAim[i] + back * uView.x;
-    ray = normalize(vec3(o.x, 0.0, 0.0) - up * o.y - back * uView.x);
+    eye = uAim[i] + turned(back, uOrbit) * uView.x;
+    ray = normalize(turned(vec3(o.x, 0.0, 0.0) - up * o.y - back * uView.x, uOrbit));
   }
-  // The spot on the wall behind a pixel.
-  vec3 wallAt(int i, vec2 px) {
-    float up = (uBoard[i].y - px.y) / uBoard[i].z;
-    float k = uFloor > 0.5 ? up : clamp(up, i < uBoards - 1 ? ${BACK.toFixed(1)} : -1e3, i > 0 ? ${OVER.toFixed(1)} : 1e3);
-    float y = uView.z * k - uView.y * uView.x, z = -uView.y * k - uView.z * uView.x;
-    float t = (${WALL_Z.toFixed(1)} - uAim[i].z - uView.z * uView.x) / z;
-    return vec3(uAim[i].x + t * (px.x - uBoard[i].x) / uBoard[i].z,
-      uAim[i].y + uView.y * uView.x + t * y + t * (uView.z + uView.y * y / z) * (up - k), ${WALL_Z.toFixed(1)});
+  // The page stacks views of the same room. Solve for the point on the back
+  // edge at this screen x, then span the gap to the next edge continuously.
+  // Blending two full perspective views here would fold the window shadows.
+  vec3 wallAt(int i, vec2 px, vec3 eye, vec3 ray) {
+    const float wallZ = ${WALL_Z.toFixed(1)};
+    if (uFloor > 0.5) return eye + ray * ((wallZ - eye.z) / ray.z);
+    vec4 board = uBoard[i];
+    float aim = uAim[i].y - board.w, across = (px.x - board.x) / board.z;
+    float x = (across * (uView.x + uView.y * aim - uView.z * uOrbit.x * wallZ) - uView.x * uOrbit.y * wallZ)
+      / max(uView.x * uOrbit.x - across * uView.z * uOrbit.y, 0.01);
+    float depth = uOrbit.x * wallZ - uOrbit.y * x;
+    float back = (uView.z * aim + uView.y * depth) * uView.x / (uView.x + uView.y * aim - uView.z * depth);
+    float dy = px.y - board.y - back * board.z;
+    int next = dy < 0.0 ? i - 1 : i + 1;
+    if (next < 0 || next >= uBoards) return eye + ray * ((wallZ - eye.z) / min(ray.z, -0.01));
+    vec4 other = uBoard[next];
+    return vec3(x, board.w + dy * (other.w - board.w) / (other.y - board.y), wallZ);
   }
   // Sunlight that crossed a pool on its way here: tinted, and gathered into
   // moving lines by the waves.
@@ -98,7 +105,7 @@ const FRAGMENT = /* glsl */ `
     vec3 eye, ray, eye2, ray2;
     look(i, px, eye, ray);
     look(j, px, eye2, ray2);
-    vec3 wall = mix(wallAt(i, px), wallAt(j, px), seam);
+    vec3 wall = wallAt(i, px, eye, ray);
     float level = uBoard[i].w;
     vec3 top = eye + ray * (level - eye.y) / min(ray.y, -1e-4), front = eye + ray * (3.3 - eye.z) / ray.z;
 
@@ -108,9 +115,22 @@ const FRAGMENT = /* glsl */ `
     d = max(abs(front.x) - uHalf, max(front.y - level, level - 0.42 - front.y));
     float onFront = uFloor > 0.5 ? 0.0 : clamp(0.5 - d / max(fwidth(d), 1e-4), 0.0, 1.0);
 
+    // A short phone board can also show its end grain.
+    vec3 face = vec3(0.0, 0.0, 1.0);
+    if (uFloor < 0.5 && abs(eye.x) > uHalf) {
+      float end = sign(eye.x);
+      vec3 side = eye + ray * ((uHalf - abs(eye.x)) / min(ray.x * end, -1e-5));
+      d = max(abs(side.z + 0.65) - 3.95, max(side.y - level, level - 0.42 - side.y));
+      float coverage = clamp(0.5 - d / max(fwidth(d), 1e-4), 0.0, 1.0);
+      if (coverage > onFront) {
+        front = side;
+        onFront = coverage;
+        face = vec3(end, 0.0, 0.0);
+      }
+    }
     vec3 p = onTop > 0.5 ? top : onFront > 0.5 ? front : wall;
     vec3 nTop = vec3(0.0, 1.0, 0.0), nWall = vec3(0.0, 0.0, 1.0);
-    vec3 n = onTop > 0.5 ? nTop : nWall;
+    vec3 n = onTop > 0.5 ? nTop : onFront > 0.5 ? face : nWall;
     vec3 sun = sunlight(p, uTime) * shade(p, n) * throughPools(p);
 
     // How open to the room, and to the sky: the tree takes some of that too.
@@ -148,7 +168,7 @@ const FRAGMENT = /* glsl */ `
     }
     vec3 onWall = plainLight(dWall, max(dot(nWall, uSun), 0.0) * sun * (1.0 - corner) + 0.5 * corner);
     vec3 topLit = plainLight(dTop, max(dot(nTop, uSun), 0.0) * sun) + glow;
-    vec3 frontLit = plainLight(0.95 * sky, max(uSun.z, 0.0) * sun) + glow * 0.4;
+    vec3 frontLit = plainLight(0.95 * sky, max(dot(face, uSun), 0.0) * sun) + glow * 0.4;
 
     vec3 air = beams(eye, ray, dot(p - eye, ray), level, uTime);
     if (seam > 0.0) air = mix(air, beams(eye2, ray2, length(wall - eye2), uBoard[j].w, uTime), seam);
@@ -181,6 +201,7 @@ export class Room {
       uTree: { value: new THREE.Vector2(0, 8.7) },
       uTime: { value: 0 }, uScale: { value: 1 }, uHeight: { value: 1 }, uHalf: { value: 1 }, uFloor: { value: viewer ? 1 : 0 },
       uView: { value: new THREE.Vector3() },
+      uOrbit: { value: new THREE.Vector2(1, 0) },
       uBoards: { value: 1 }, uModels: { value: 0 },
       uBoard: { value: many(() => new THREE.Vector4(0, 0, 1, 0)) },
       uAim: { value: many(() => new THREE.Vector3()) },
@@ -264,6 +285,7 @@ export class Room {
     const boxes = this.worlds.map((world) => world.host.getBoundingClientRect());
     const feet = this.worlds.map((world) => world.el.getBoundingClientRect().bottom - area.top);
     const where = boxes.map((b, i) => [b.left - area.left, b.top - area.top, b.width, feet[i]].map(Math.round)).join();
+    u.uOrbit.value.set(shelf.cos, shelf.sin);
     if (this.places && where === this.where) return area;
     this.where = where;
     this.places = this.worlds.map((world) => placeOn(world.host));
@@ -279,20 +301,15 @@ export class Room {
       place.board = boards.at(-1);
       place.board.foot = Math.max(place.board.foot, feet[i]);
     });
-    // How high up the wall a spot on the page is, seen from a board's own
-    // camera: the same sum as wallAt in the shader.
-    const height = (board, y, k) => {
-      const s = Math.sin(tilt), c = Math.cos(tilt);
-      const up = c * k - s * away, along = -s * k - c * away, t = (WALL_Z - c * away) / along;
-      return board.rise + aim + s * away + t * up + t * (c + (s * up) / along) * ((board.y - y) / board.unit - k);
-    };
+    // Convert the page spacing to height at the wall in the front view.
+    const wallScale = (away + Math.sin(tilt) * aim - Math.cos(tilt) * WALL_Z) / (away * Math.cos(tilt));
     boards.forEach((board, i) => {
       if (i) {
         // The light changes over in the gap between the captions of one board
         // and the models on the next, and carries on at the same height.
         const above = boards[i - 1], seam = (above.foot + board.top) / 2;
         u.uSeam.value[i - 1] = seam;
-        board.rise = height(above, seam, BACK) - height(board, seam, Math.min(OVER, (board.y - seam) / board.unit));
+        board.rise = above.rise - wallScale * (board.y - above.y) / board.unit;
       }
       u.uBoard.value[i].set(board.x, board.y, board.unit, board.rise);
       u.uAim.value[i].set(0, aim + board.rise, 0);
