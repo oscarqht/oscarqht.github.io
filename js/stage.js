@@ -4,6 +4,7 @@
 import {
   CAUSTIC_SIZE, THREE, boltCloud, castMaterial, causticMaterial, clayMaterial, fallGeometry, fallMaterial, nearestMaterial, sharedUniforms, shieldGeometry, shieldMaterial, spriteCloud, waterGeometry, waterMaterial,
 } from './materials.js';
+import { Anime } from './anime.js';
 import { light as daylight } from './daylight.js';
 import { ShadeMap } from './sunlight.js';
 
@@ -12,8 +13,10 @@ export const reducedMotion = () => motionQuery.matches;
 
 export function supportsWebGL() {
   try {
-    const canvas = document.createElement('canvas');
-    return Boolean(window.WebGL2RenderingContext && canvas.getContext('webgl2'));
+    const gl = window.WebGL2RenderingContext && document.createElement('canvas').getContext('webgl2');
+    // Some phones allow eight of these at once: six models and two lights.
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    return Boolean(gl);
   } catch {
     return false;
   }
@@ -188,7 +191,10 @@ export class DioramaStage {
     this.solid.add(this.spin);
     this.live.add(this.liveSpin);
 
-    this.clay = clayMaterial(shared, { paint: this.paint, sky: textureFrom(sky, { renderer }), lamps: textureFrom(lamps, { renderer }) });
+    const maps = { paint: this.paint, sky: textureFrom(sky, { renderer }), lamps: textureFrom(lamps, { renderer }) };
+    // One world is drawn, not modelled: it has its own paint, plants and cloud.
+    if (world.plants) this.anime = new Anime({ renderer, shared, world, parts, maps });
+    this.clay = this.anime?.solid ?? clayMaterial(shared, maps);
     this.cast = castMaterial(this.shade);
     this.nearest = nearestMaterial(shared);
     this.parts = {};
@@ -270,7 +276,7 @@ export class DioramaStage {
   async warm() {
     const { renderer, camera } = this;
     const programs = renderer.extensions.has('KHR_parallel_shader_compile')
-      ? [this.solid, this.live, this.net].filter(Boolean).map((scene) => renderer.compileAsync(scene, camera)) : [];
+      ? [this.solid, this.live, this.net, ...(this.anime?.scenes ?? [])].filter(Boolean).map((scene) => renderer.compileAsync(scene, camera)) : [];
     for (const map of ['tPaint', 'tSky', 'tLamps']) {
       await new Promise((resolve) => setTimeout(resolve, 0));
       renderer.initTexture(this.clay.uniforms[map].value);
@@ -358,6 +364,7 @@ export class DioramaStage {
     const pw = Math.floor(cw * dpr), ph = Math.floor(ch * dpr);
     this.behind?.setSize(pw, ph);
     this.mirror?.setSize(Math.max(1, pw >> 1), Math.max(1, ph >> 1));
+    this.anime?.setSize(pw, ph);
     if (this.mode === 'card') this.stand();
     else this.fit();
     // The camera looks at the middle of the shelf, which may be beside the host.
@@ -642,15 +649,20 @@ export class DioramaStage {
     shared.uBeside.value.set(...(this.shades?.[shared.uSun.value.x < 0 ? 0 : 1] ?? [0, 0, 0, 0]));
     this.drawnLight = daylight.version;
     this.solid.overrideMaterial = this.cast;
-    this.shade.render(renderer, this.solid, [[0, 1.75, 0, 3.5]]);
+    this.anime?.turn(yaw, t);
+    this.shade.render(renderer, this.solid, [[0, 1.75, 0, 3.5]], this.anime?.casting);
     this.solid.overrideMaterial = null;
     if (this.water) this.lookThroughWater(yaw);
+    this.anime?.prepare(this.solid, this.nearest, camera);
 
     shared.uScreen.value = 1;
     renderer.setRenderTarget(null);
     renderer.clear();
+    this.anime?.drawCloud(camera);
     this.drawClay();
+    this.anime?.drawPlants(camera);
     renderer.render(this.live, camera);
+    this.anime?.drawGlow(camera);
   }
 
   // What the water needs before it can be drawn: the light its waves gather, the
@@ -686,6 +698,7 @@ export class DioramaStage {
     this.solid.overrideMaterial = this.nearest;
     this.renderer.render(this.solid, this.camera);
     this.solid.overrideMaterial = null;
+    this.anime?.drawCover(this.camera);
     this.renderer.render(this.solid, this.camera);
   }
 

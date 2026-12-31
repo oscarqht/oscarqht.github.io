@@ -2,19 +2,20 @@
 
 **A shelf of tiny worlds** is Oscar's personal project portfolio, published with GitHub Pages.
 
-Each project is a small clay-like model on one of two wooden shelves. Drag one to turn it as a solid piece. A quick drag keeps it spinning briefly after release. Click or tap it to open a larger view with tilt and zoom.
+Each project is a small handmade-looking model on one of two wooden shelves. Drag one to turn it as a solid piece. A quick drag keeps it spinning briefly after release. Click or tap it to open a larger view with tilt and zoom.
 
 | Project | Diorama | Repository |
 | --- | --- | --- |
 | Captain Kopi | Marina Bay: the captain waving in front of his kopi stall, the Merlion spouting into the bay, a seaplane on clear water, shophouses and Marina Bay Sands | [oscarqht/captain-kopi](https://github.com/oscarqht/captain-kopi) |
 | Little Wander | Mossy forest: the small purple triangle on a lantern-lit path, with a footbridge, a waterfall, a round door and a pond | [oscarqht/little-wander](https://github.com/oscarqht/little-wander) |
+| Anime World Skill | Dawn Boulevard (晨光大道), the skill's example world, painted the way the skill paints: lamps with two arms, young trees on stakes, a hedge, a meadow and a wall of leafy trees line a wide road, shafts of sunlight fall between them, and a delivery truck heads for two far towers under one great cloud | [oscarqht/anime-world-skill](https://github.com/oscarqht/anime-world-skill) |
 | Voxelume | Voxelume's own Sakura Cottage schematic, rebuilt in clay blocks | [oscarqht/voxelume](https://github.com/oscarqht/voxelume) |
 | Captain Kopi: Revenge of the Sip | The Serious edition: Sirocco banks past the armoured warship Bardiche, above half a globe of the city planet Tessera, covered in ring cities and golden roads | [oscarqht/Revenge-of-the-Sip](https://github.com/oscarqht/Revenge-of-the-Sip) |
 | Battle of Enfeil | The Stone Burner mission: Okimora, a giant upright stone with six firing ports, floats inside its blue shield over a muddy beach while soldiers haul the Stone Burner towards it, past their landing craft and burning wreckage | [oscarqht/battle-of-enfeil](https://github.com/oscarqht/battle-of-enfeil) |
 
 ## Screenshots
 
-![Three dioramas on the upper shelf, and Captain Kopi: Revenge of the Sip and Battle of Enfeil on the lower one, in morning light](assets/screenshots/shelf-morning.jpg)
+![Six dioramas on two wooden shelves, three to each, in morning light](assets/screenshots/shelf-morning.jpg)
 
 | Sunset | Moonlight |
 | --- | --- |
@@ -23,6 +24,10 @@ Each project is a small clay-like model on one of two wooden shelves. Drag one t
 | Captain Kopi close-up | Little Wander close-up |
 | --- | --- |
 | ![The Captain Kopi viewer in daylight, with ripples across Marina Bay](assets/screenshots/captain-kopi-viewer.jpg) | ![The Little Wander viewer under moonlight, with lanterns along the forest path](assets/screenshots/little-wander-viewer.jpg) |
+
+| Anime World Skill close-up | Anime World Skill by moonlight |
+| --- | --- |
+| ![The Anime World Skill viewer in daylight, with sunlit trees and grass along a pale blue boulevard and a towering white cloud at its end](assets/screenshots/anime-world-skill-viewer.jpg) | ![The Anime World Skill viewer under moonlight, with warm lamplight along the blue boulevard and a moonlit cloud behind it](assets/screenshots/anime-world-skill-moonlight.jpg) |
 
 | Captain Kopi: Revenge of the Sip close-up | Battle of Enfeil close-up |
 | --- | --- |
@@ -41,11 +46,12 @@ Each project is a small clay-like model on one of two wooden shelves. Drag one t
 - **Weather:** rain, a heavy storm or snow, chosen in the same panel, only change the light that comes through the window. Drops of all sizes, most of them tiny, slide down the glass at their own pace, each with a dark rim and a bright middle, storm water comes down in sheets with an occasional flash of lightning, and snowflakes drift past while snow lies on the window's bars. Their light and shadow fall on the wall, the wood and the models together with the window's own.
 - **Water:** one set of waves does everything. It bends the view of what is underneath, gathers the sunlight into moving lines on the bed, tints it with the distance travelled, throws ripples back onto nearby walls, and mirrors the scenery and the sunlit wall. Light that crosses a pool lands on the shelf tinted.
 - **Shield and fire:** also drawn live. The shield is a clear blue shell that gets denser towards its outline, and the flames and smoke are flat pictures made of moving noise that always face the viewer. Okimora's ports fire at random around the soldiers. The Blender scene works out beforehand what each bolt hits, so the sparks fly from the right spot and no soldier is hit.
-- **Shelves:** a single camera looks at a whole shelf, and each model is drawn through its own window onto that view. Three models share the upper shelf, and two the lower one. `styles.css` holds the camera and each model's place; it draws the wood, and `js/stage.js` and `js/room.js` read the same numbers to place the models and the light. Phones give each model its own short shelf.
+- **Painted world:** Anime World Skill is the one diorama that isn't clay. Its road, lamps and trunks come from Blender like everything else, but `js/anime.js` paints them as the skill does, in two clear tones with blue shade. It grows the leaves from cards that take their light from the crown they belong to, and the grass from blades that share one field of light with the ground. The cloud is a real volume, lit again whenever the sun moves or the model turns. Bright spots glow, and shafts of light fall wherever the trees let the sun through. The colours go between the skill's own looks for day, sunset, night, rain and snow.
+- **Shelves:** a single camera looks at a whole shelf, and each model is drawn through its own window onto that view. Three models share each shelf. `styles.css` holds the camera and each model's place; it draws the wood, and `js/stage.js` and `js/room.js` read the same numbers to place the models and the light. Phones give each model its own short shelf.
 - **Scrolling:** the shelves keep their size and the page scrolls when they don't fit. The light is drawn onto the page itself, so windows, leaves and shadows stay on the wall and the wood. Between two shelves the pattern on the wall runs on without a seam.
-- **Model motion:** the miniature holds its angle at rest, while effects such as rippling water and fire keep moving. Opening and closing the viewer smoothly moves the miniature between the shelf and the enlarged view.
+- **Model motion:** the miniature holds its angle at rest, while effects such as rippling water, fire and drifting clouds keep moving. Opening and closing the viewer smoothly moves the miniature between the shelf and the enlarged view.
 - **Keyboard:** Tab to a diorama, use ←/→ to turn it, and Enter to open it. In the larger view, ↑/↓ tilt it and Esc returns to the page.
-- **Reduced motion:** with `prefers-reduced-motion`, the viewer opens and closes instantly, momentum is off, water and leaf shadows hold still, and Okimora holds its fire.
+- **Reduced motion:** with `prefers-reduced-motion`, the viewer opens and closes instantly, momentum is off, water, clouds and leaf shadows hold still, and Okimora holds its fire.
 - **Fallback:** without WebGL or JavaScript, each diorama shows a still image of itself.
 
 ## Structure
@@ -56,6 +62,7 @@ styles.css                    All styling
 js/main.js                    Loads each world when it nears the screen and runs the viewer
 js/stage.js                   Rendering passes, framing, drag controls and rigid rotation
 js/materials.js               Shaders: clay, water, waterfall, shield, bolts, glows, fire
+js/anime.js                   The painted look of Anime World Skill: leaves, grass, cloud, glow, shafts of light
 js/daylight.js                The hours: where the sun and moon stand and the colour of their light
 js/sunlight.js                Shared light: window, leaves, beams, shadows and waves
 js/room.js                    Light and shadow on the wall and the shelf
@@ -98,7 +105,7 @@ python tools/pack.py bakes                                             # writes 
 1. Add `tools/blender/<name>.py` with a `build()` that returns a `World`. Keep the base inside x and y from −2 to 2, about 4 tall at most. Water usually goes in the front right corner; set `w.water` to `None` to do without. For a round base, add `round: true` in `js/worlds.js`.
 2. Set `w.detail` above 1 around small shapes that need a sharper texture, and below 1 for large plain ones.
 3. Bake and pack it, then describe its live details in `js/worlds.js`.
-4. Copy one `<li class="world">` block in `index.html`, then give the new model its `--x` and `--z` in `styles.css`. The models on a shelf split its six grid columns between them, and only the first one draws the board. Raise `MOST` in `js/room.js` to the number of models, and add the name to the lists in `tools/pack.py`. For the stills, run `window.__tinyWorlds[i].stage.capture()` in the browser console, once at phone width and once at desktop width, and save the results as `<name>.webp` and `<name>-shelf.webp` in `assets/dioramas/`.
+4. Copy one `<li class="world">` block in `index.html`. `styles.css` puts three models on a shelf, and the first of them draws the board; a shelf with fewer needs its own `--x`, `--z` and grid columns there. Raise `MOST` in `js/room.js` to the number of models, and add the name to the lists in `tools/pack.py`. For the stills, run `window.__tinyWorlds[i].stage.capture()` in the browser console, once at phone width and once at desktop width, and save the results as `<name>.webp` and `<name>-shelf.webp` in `assets/dioramas/`.
 
 The captain and the Merlion are the game's own models. To copy them again after they change in [captain-kopi](https://github.com/oscarqht/captain-kopi), run `npm install` in that checkout, then:
 
@@ -116,6 +123,12 @@ Everything on the beach but the ground comes from [battle-of-enfeil](https://git
 
 ```sh
 node tools/blender/battle-of-enfeil-models.mjs ../battle-of-enfeil    # writes battle-of-enfeil-models.json.gz
+```
+
+Dawn Boulevard is laid out by the engine of [anime-world-skill](https://github.com/oscarqht/anime-world-skill), and its script notes the size, place and colour of everything on the road. The scene leaves out leaves, grass and clouds; it hands the page a list of what grows where (`w.plants`), so `js/anime.js` can be changed without a new bake. Run `npm install` in that checkout's `anime-world/assets/engine`, then, with Node.js 22.15 or later:
+
+```sh
+node tools/blender/anime-world-skill-models.mjs ../anime-world-skill    # writes anime-world-skill-models.json.gz
 ```
 
 ## Updating three.js

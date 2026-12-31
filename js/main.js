@@ -92,7 +92,7 @@ function lightUp(options) {
   }
 }
 
-// Don't decode five sets of textures at once. An explicit viewer request
+// Don't decode every set of textures at once. An explicit viewer request
 // can still go straight to wake(), ahead of the remaining cards.
 let loading = 0;
 function loadNearby() {

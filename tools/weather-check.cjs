@@ -85,7 +85,7 @@ async function run(timezoneId, clock) {
     assert.equal(await page.locator('#weather-info').isVisible(), false);
     await page.waitForFunction(() => document.documentElement.classList.contains('has-light') &&
       window.__tinyWorlds.every(world => world.stage));
-    console.log('PASS WebGL lighting and five dioramas');
+    console.log('PASS WebGL lighting and six dioramas');
     if (timezoneId === 'America/Los_Angeles') return;
     await shot('auto-clear');
     for (const [value, label, effect] of [[61,'Rain','rain'], [95,'Heavy storm','storm'], [75,'Snow','snow'],

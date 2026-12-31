@@ -184,17 +184,13 @@ main {
   container-type: inline-size;
   isolation: isolate;
   display: grid;
-  /* Three to the upper shelf, two to the lower. */
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr)); /* three to a shelf */
   list-style: none;
 }
 
-.world { --x: 0; --z: -1.1; --layer: 2; grid-column: span 2; }
-.world:first-child { --x: -6.2; --z: 0; --layer: 3; }
-.world:nth-child(3) { --x: 6.2; --z: 0; --layer: 3; }
-/* The last two share the lower shelf, half each. */
-.world:nth-child(4) { --x: -4.65; --z: 0; grid-column: span 3; }
-.world:nth-child(5) { --x: 4.65; --z: 0; grid-column: span 3; }
+.world { --x: 0; --z: -1.1; --layer: 2; }
+.world:nth-child(3n + 1) { --x: -6.2; --z: 0; --layer: 3; }
+.world:nth-child(3n) { --x: 6.2; --z: 0; --layer: 3; }
 
 .world {
   display: flex;
@@ -746,10 +742,9 @@ h2 {
     width: clamp(min(var(--fit), 44rem), (100svh - 19.5rem) * 2.2, var(--fit));
   }
   /* Models that share a board leave it to the first of them to draw it. */
-  .world:is(:nth-child(2), :nth-child(3), :nth-child(5)) .diorama::before,
-  .world:is(:nth-child(2), :nth-child(3), :nth-child(5)) .diorama::after { content: none; }
+  .world:not(:nth-child(3n + 1)) .diorama::before,
+  .world:not(:nth-child(3n + 1)) .diorama::after { content: none; }
   .world:nth-child(n + 4) { margin-top: calc(0.6 * var(--u)); }
-  .world:nth-child(n + 4) .world__caption { max-width: none; }
 }
 
 @media (max-width: 759px) {
@@ -762,7 +757,7 @@ h2 {
     grid-template-columns: minmax(0, 1fr);
     gap: 1.75rem;
   }
-  .world:nth-child(n) { --x: 0; --z: 0; grid-column: auto; }
+  .world:nth-child(n) { --x: 0; --z: 0; }
   .viewer__stage {
     --above: 4rem;
     --below: 13.5rem; /* room for a title on two lines */
