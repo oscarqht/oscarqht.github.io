@@ -441,6 +441,7 @@ h2 {
   left: 0;
   width: 100%;
   height: calc(100% + var(--above) + var(--below));
+  pointer-events: auto; /* drag anywhere around the bar and card */
 }
 
 .viewer__bar,

@@ -4,7 +4,7 @@
 // tints, focuses and mirrors the light around it.
 
 import * as THREE from './vendor/three.bundle.min.js';
-import { DEVELOP, SHADE, SUNLIGHT, WALL_Z, WAVES, lightUniforms } from './sunlight.js';
+import { DEVELOP, HALL, SHADE, SUNLIGHT, WALLS, WAVES, lightUniforms } from './sunlight.js';
 
 export { THREE };
 
@@ -90,7 +90,7 @@ export const BESIDE = /* glsl */ `
 
 const CLAY_FRAGMENT = /* glsl */ `
   uniform sampler2D tPaint, tSky, tLamps;
-  uniform float uMirror, uTime, uScreen; // uScreen: 1 on screen, 0 for the water to use
+  uniform float uMirror, uTime, uScreen, uBounce; // uScreen: 1 on screen, 0 for the water to use
   varying vec2 vUv;
   varying vec3 vN, vW, vP, vL;
   ${SUNLIGHT}
@@ -102,7 +102,8 @@ const CLAY_FRAGMENT = /* glsl */ `
   void main() {
     if (uMirror > 0.0 && vL.y < uMirror - 0.02) discard;
     vec3 paint = texture2D(tPaint, vUv).rgb;
-    vec3 room = uRoom * texture2D(tSky, vUv).rgb * 1.4;
+    // The sunny wall throws some of its light back, onto the side that faces it.
+    vec3 room = (uRoom + uBounce * uKeyLight * PAPER * uSun.z * max(-vN.z, 0.0)) * texture2D(tSky, vUv).rgb * 1.4;
     vec3 lamps = texture2D(tLamps, vUv).rgb * 2.0 * uLamps;
     bool mirrored = uMirror > 0.0;
     vec3 n = mirrored ? normalize(vN) : handmade(normalize(vN));
@@ -155,6 +156,8 @@ export function sharedUniforms() {
     uTime: { value: 0 },
     uAt: { value: new THREE.Vector3() },
     uTree: { value: new THREE.Vector2(0, 8.7) },
+    uHall: { value: new THREE.Vector2(...HALL) },
+    uBounce: { value: 0 }, // how much light the wall throws back
     uYaw: { value: new THREE.Vector2(1, 0) },
     uBeside: { value: new THREE.Vector4() },
     uPool: { value: new THREE.Vector4() },
@@ -323,6 +326,7 @@ export function waterMaterial(shared, { behind, depth, mirror, light, tint = {} 
       ${SUNLIGHT}
       ${SHADE}
       ${POOL}
+      ${WALLS}
       ${WAVES}
       ${DEVELOP}
       float eye(vec2 uv) {
@@ -401,8 +405,8 @@ export function waterMaterial(shared, { behind, depth, mirror, light, tint = {} 
         vec3 image = vW + away * 1.1;
         image.y = 2.0 * vW.y - image.y;
         vec4 m = texture2D(tMirror, seen(image)) * top;
-        vec3 s = vW + uAt, hit = s + away * min((${WALL_Z.toFixed(1)} - s.z) / min(away.z, -0.08), 24.0);
-        vec3 wall = PAPER * plainLight(1.0, vec3(softSunlight(atWindow(hit), hit.x, breeze(atWindow(hit), uTime, 1.0), 0.3) * max(uSun.z, 0.0) * step(away.z, -0.08)));
+        vec3 s = vW + uAt, hit = s + away * toWall(s, away, uAt.x);
+        vec3 wall = PAPER * plainLight(1.0, vec3(softSunlight(atWindow(hit), hit.x, breeze(atWindow(hit), uTime, 1.0), 0.3) * max(dot(nearWall(hit, uAt.x).xyz, uSun), 0.0)));
         float amount = mix(clamp(fresnel, 0.0, 0.5), clamp(0.07 + fresnel * 2.4, 0.0, 0.85), top);
         c = mix(c, m.rgb + wall * (1.0 - m.a), amount);
 
