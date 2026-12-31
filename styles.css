@@ -99,6 +99,7 @@ a { color: inherit; }
 /* ---------- Page ---------- */
 
 .page {
+  --orbit: 0rad;
   display: flex;
   flex-direction: column;
   min-height: 100vh;
@@ -116,6 +117,8 @@ a { color: inherit; }
   position: relative;
   z-index: 1;
   padding-right: 3.5rem;
+  /* The heading is higher on the wall, with a shallower downward view. */
+  transform: perspective(270vw) rotateX(-0.15rad) rotateY(var(--orbit)) rotateX(0.15rad);
   text-shadow: 0 0 0.7em var(--halo);
   pointer-events: none;
 }
@@ -181,6 +184,10 @@ main {
   --away: 30;
   --aim: 1.2;
   --tilt: 0.55;
+  --camera:
+    perspective(calc(var(--away) * var(--u)))
+    rotateX(calc(var(--tilt) * -1rad))
+    rotateY(var(--orbit));
   container-type: inline-size;
   isolation: isolate;
   display: grid;
@@ -212,15 +219,16 @@ main {
    3.3 units before it, with a rounded-off edge at both ends; ::after is the
    front edge, 0.42 units thick. */
 .diorama::before,
-.diorama::after {
-  --camera:
-    perspective(calc(var(--away) * var(--u)))
-    rotateX(calc(var(--tilt) * -1rad));
+.diorama::after,
+.diorama picture::before {
   content: "";
   position: absolute;
   left: calc(50% - (var(--x) + var(--half)) * var(--u));
   width: calc(2 * var(--half) * var(--u));
+  pointer-events: none;
 }
+
+.diorama picture::before { content: none; }
 
 .diorama::before {
   top: calc(50% - 3.95 * var(--u));
@@ -328,10 +336,16 @@ main {
   transition: opacity 0.45s;
 }
 
-.is-3d .diorama,
+.has-3d .page {
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.has-3d .page,
 .viewer__stage { cursor: grab; }
 
-.is-3d .diorama:active,
+.has-3d .page:active,
 .viewer__stage:active { cursor: grabbing; }
 
 .is-3d .diorama__canvas,
@@ -350,6 +364,10 @@ main {
   z-index: 4;
   max-width: min(19rem, 100%);
   margin-top: calc(0.5 * var(--u));
+  /* Pivot all three labels about the board centre. Undo the initial pitch
+     so the lettering is face-on at rest, then orbit it with the wood. */
+  transform-origin: calc(50% - var(--x) * var(--u)) calc(-3.825 * var(--u));
+  transform: var(--camera) rotateX(calc(var(--tilt) * 1rad));
   text-align: center;
   text-shadow: 0 0 0.7em var(--halo);
 }
@@ -733,6 +751,11 @@ h2 {
 /* ---------- Narrower screens ---------- */
 
 @media (min-width: 760px) {
+  /* Allow for the highest title and lowest link at either end of the orbit. */
+  .has-3d .page {
+    padding-top: clamp(1.25rem, max(3.2vh, 2.6vw), 2.5rem);
+    padding-bottom: min(10vw, 9rem);
+  }
   /* The board is 1.138 times as wide as this list, and its ends line up with the
      headline and the GitHub button. On short, wide screens it is smaller, so
      a shelf and its captions fit in view; the page scrolls to the next. */
@@ -749,6 +772,9 @@ h2 {
 
 @media (max-width: 759px) {
   .page { padding-inline: 1.25rem; }
+  .site-header { column-gap: 0.5rem; padding-right: 4rem; }
+  .site-header .pill { padding-inline: 0.7rem; }
+  .time__button { right: 1.25rem; }
   /* One model per shelf, each board as wide as the text column at most. */
   .worlds {
     --span: 5.5;
@@ -758,6 +784,23 @@ h2 {
     gap: 1.75rem;
   }
   .world:nth-child(n) { --x: 0; --z: 0; }
+  /* Reserve the near corner's full sweep once, including at rest. */
+  .has-3d .worlds { --u: min((100vw - 1rem) / 9, 5.8rem); }
+  .world__caption { transform-origin: 50% 0; }
+  /* The short boards reveal one end once the eye passes it. */
+  .has-3d .diorama picture::before {
+    content: "";
+    z-index: -1;
+    top: calc(50% - 0.21 * var(--u));
+    left: calc(50% - 3.95 * var(--u));
+    width: calc(7.9 * var(--u));
+    height: calc(0.42 * var(--u));
+    background: linear-gradient(#d4965c, #a46334);
+    backface-visibility: hidden;
+    transform: var(--camera)
+      translate3d(calc(var(--end, -1) * var(--half) * var(--u)), calc((var(--aim) + 0.21) * var(--u)), calc(-0.65 * var(--u)))
+      rotateY(calc(var(--end, -1) * 90deg));
+  }
   .viewer__stage {
     --above: 4rem;
     --below: 13.5rem; /* room for a title on two lines */
