@@ -15,6 +15,8 @@ let current = -1;
 let animating = false;
 let opened = -1; // the world the viewer was opened on
 let shelfLight, viewerLight, timePanel, lighting;
+let leaving = false; // history.back() has been asked to close the viewer
+let resync = false; // the address changed while the viewer was moving
 
 function boot() {
   if (!supportsWebGL() || !viewer) return;
@@ -84,6 +86,65 @@ function boot() {
       worlds[current].stage.nudge(...move);
     }
   });
+  // Back and Forward open, switch or close the viewer, and a shared link
+  // opens straight on its model.
+  window.addEventListener('popstate', () => {
+    leaving = false;
+    follow();
+  });
+  follow();
+}
+
+// The open model is in the address as ?world=<slug>, so it can be shared and
+// the browser's Back closes it. Other parameters and the hash are left alone.
+function linkedSlug() {
+  return new URLSearchParams(location.search).get('world');
+}
+
+function address(slug) {
+  const url = new URL(location.href);
+  if (slug) url.searchParams.set('world', slug);
+  else url.searchParams.delete('world');
+  return url.href;
+}
+
+/** Open, switch or close the viewer to match the address. */
+async function follow() {
+  if (animating) {
+    resync = true;
+    return;
+  }
+  const slug = linkedSlug();
+  const world = worlds.find((w) => w.slug === slug);
+  if (!world) {
+    if (slug !== null) history.replaceState(history.state, '', address(null));
+    if (current >= 0) closeViewer({ fromHistory: true });
+    return;
+  }
+  if (current === world.index) return;
+  if (!world.stage) {
+    // Wait for the model, however slow the network. It may have been closed,
+    // or another one opened, by the time it is ready.
+    if (await wake(world)) follow();
+    else if (linkedSlug() === slug && current < 0) history.replaceState(history.state, '', address(null));
+    return;
+  }
+  if (current >= 0) show(world);
+  else openViewer(world.index, { fromHistory: true });
+}
+
+/** Let anything that came in through the address while the viewer moved catch up. */
+function settle() {
+  animating = false;
+  if (resync) {
+    resync = false;
+    follow();
+  }
+}
+
+function inView(el) {
+  const { top, height } = el.getBoundingClientRect(), middle = top + height / 2;
+  return middle >= 0 && middle <= window.innerHeight;
 }
 
 /** The light on the wall and the wood. The models get by without it. */
@@ -212,12 +273,17 @@ function flip({ stage, host }, { reverse = false, duration = 460 } = {}) {
   return animation.finished.then(() => animation, () => animation);
 }
 
-async function openViewer(index) {
-  if (animating || current >= 0) return;
+async function openViewer(index, { fromHistory = false } = {}) {
+  if (animating || leaving || current >= 0) return;
   stopShelf();
   animating = true;
   const world = worlds[index];
-  current = opened = index;
+  if (!fromHistory) history.pushState({ tinyWorld: world.slug }, '', address(world.slug));
+  // A shared link or Forward may find the shelf out of sight. Don't fly in
+  // from off screen, and bring the shelf into view when closing.
+  const fly = !fromHistory || inView(world.host);
+  current = index;
+  opened = fly ? index : -1;
   fillViewer(world);
   worlds.forEach((w) => w.stage?.setSuspended(w !== world));
   // Hiding the page's scrollbar must not make the shelves behind any wider.
@@ -233,19 +299,28 @@ async function openViewer(index) {
   shelfLight?.draw();
   shelfLight?.setSuspended(true);
   sharpen(world);
-  await flip(world);
-  animating = false;
+  if (fly) await flip(world);
+  settle();
 }
 
-async function closeViewer() {
-  if (animating || current < 0) return;
+async function closeViewer({ fromHistory = false } = {}) {
+  if (animating || leaving || current < 0) return;
+  if (!fromHistory) {
+    // Opened on this page: step back to the shelf's address, and popstate
+    // closes the viewer. Opened from a shared link: stay on the site.
+    if (history.state?.tinyWorld) {
+      leaving = true;
+      history.back();
+      return;
+    }
+    history.replaceState(history.state, '', address(null));
+  }
   animating = true;
   const world = worlds[current];
   timePanel.close();
   // The page is still where it was. Only move it if the last model looked at is
   // another one, out of sight from there.
-  const { top, height } = world.host.getBoundingClientRect(), middle = top + height / 2;
-  if (current !== opened && (middle < 0 || middle > window.innerHeight)) world.host.scrollIntoView({ block: 'center', behavior: 'instant' });
+  if (current !== opened && !inView(world.host)) world.host.scrollIntoView({ block: 'center', behavior: 'instant' });
   // The hour may have changed since the shelf was last drawn.
   for (const other of worlds) {
     if (other !== world && other.onScreen && other.stage?.needsDraw) other.stage.draw();
@@ -269,18 +344,25 @@ async function closeViewer() {
   });
   current = -1;
   loadNearby();
-  animating = false;
   world.host.focus({ preventScroll: true });
+  settle();
 }
 
 async function step(direction) {
-  if (animating || current < 0) return;
+  if (animating || leaving || current < 0) return;
   animating = true;
-  const from = worlds[current];
   const next = worlds[(current + direction + worlds.length) % worlds.length];
-  const ready = await wake(next);
-  animating = false;
-  if (!ready || current < 0) return;
+  // Back pressed while the next model loaded wins: follow() catches up.
+  if (await wake(next) && !resync) {
+    show(next);
+    // The address follows along, but Back still goes straight to the shelf.
+    history.replaceState(history.state, '', address(next.slug));
+  }
+  settle();
+}
+
+function show(next) {
+  const from = worlds[current];
   putOnShelf(from);
   if (from.onScreen) from.stage.draw();
   from.stage.setSuspended(true);

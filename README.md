@@ -52,6 +52,7 @@ Each project is a small handmade-looking model on one of two wooden shelves. Dra
 - **Scrolling:** the shelves keep their size and the page scrolls when they don't fit. The light is drawn onto the page itself, so windows, leaves and shadows stay on the wall and the wood. Between two shelves the pattern on the wall runs on without a seam.
 - **Model motion:** the miniature holds its angle at rest, while effects such as rippling water, fire and drifting clouds keep moving. Opening and closing the viewer smoothly moves the miniature between the shelf and the enlarged view.
 - **Keyboard:** Use ←/→ to turn the shelves. Tab to a diorama and press Enter or Space to open it. In the larger view, ←/→ go around the model, ↑/↓ look from lower or higher and Esc returns to the page.
+- **Sharing:** the open diorama is kept in the address as `?world=<slug>` (for example `/?world=voxelume`), so a copied link opens straight on that model. The browser's Back button closes the larger view, and stepping to the previous or next model updates the address without adding to the history.
 - **Reduced motion:** with `prefers-reduced-motion`, the viewer opens and closes instantly, momentum is off, water, clouds and leaf shadows hold still, and Okimora holds its fire.
 - **Fallback:** without WebGL or JavaScript, each diorama shows a still image of itself.
 
