@@ -23,11 +23,11 @@ async function run(timezoneId, clock) {
     video = page.video();
     page.setDefaultTimeout(20000);
     page.on('pageerror', error => console.error(error.message));
-    await page.route(origin + '/**', route => {
+    await context.route(origin + '/**', route => {
       const file = new URL(route.request().url()).pathname.slice(1) || 'index.html';
       return route.fulfill({ path: path.resolve(file) });
     });
-    let code = 0, fail = false, calls = 0;
+    let code = 0, fail = false, calls = 0, lookups = 0;
     if (!live) {
       await page.clock.setFixedTime(new Date('2026-01-10T02:15:00Z'));
       await page.addInitScript(() => {
@@ -38,9 +38,9 @@ async function run(timezoneId, clock) {
           return schedule(fn, ms);
         };
       });
-      await page.route('https://get.geojs.io/**', route => fail ? route.abort() :
+      await context.route('https://get.geojs.io/**', route => (lookups++, fail) ? route.abort() :
         route.fulfill({ json: { latitude: '1.3521', longitude: '103.8198' } }));
-      await page.route('https://api.open-meteo.com/**', route => {
+      await context.route('https://api.open-meteo.com/**', route => {
         calls++;
         const params = new URL(route.request().url()).searchParams;
         assert.equal(params.get('latitude'), '1.4');
@@ -112,12 +112,26 @@ async function run(timezoneId, clock) {
     await select.selectOption('storm');
     await page.locator('.time__sound').uncheck();
     await page.locator('[data-hour="22"]').click();
+    await check('Manual · Heavy storm', 'storm', 'storm');
+    await shot('before-reload');
+    let before = lookups;
+    await page.reload();
+    await page.locator('.time__button').click();
+    await check('Manual · Heavy storm', 'storm', 'storm');
+    assert.equal(await page.locator('.time__clock').textContent(), '10:00 pm');
+    assert.equal(await page.locator('.time__sound').isChecked(), false);
+    await page.waitForFunction(() => window.__tinyWorlds.every(world => world.stage));
+    await shot('after-reload');
+    assert.equal(lookups, before, 'manual weather must not look up the weather after reload');
+    console.log('PASS manual time, weather and mute persisted without lookups');
+    await select.selectOption('auto');
+    await check('Unavailable. Default · Clear', 'clear');
+    before = lookups;
     await page.reload();
     await page.locator('.time__button').click();
     await check('Unavailable. Default · Clear', 'clear');
-    assert.equal(await page.locator('.time__clock').textContent(), '10:00 pm');
-    assert.equal(await page.locator('.time__sound').isChecked(), false);
-    console.log('PASS manual time and mute persisted, weather reset');
+    assert(lookups > before, 'automatic weather must look up the weather after reload');
+    console.log('PASS automatic weather persisted and looked up again');
     await page.waitForFunction(() => window.__tinyWorlds.every(world => world.stage));
     await shot('failed-first');
     await select.selectOption('rain');
@@ -143,6 +157,25 @@ async function run(timezoneId, clock) {
     await page.setViewportSize({ width: 375, height: 812 });
     assert(await page.locator('.time__panel').evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().left >= 0));
     console.log('PASS mobile panel width');
+    // A stored value that is not a weather falls back to Automatic.
+    await page.evaluate(() => localStorage.setItem('tiny-worlds:weather', 'hail'));
+    await page.reload();
+    await page.locator('.time__button').click();
+    await check('Local weather · Rain', 'rain');
+    console.log('PASS invalid stored weather falls back to Automatic');
+    // Blocked storage falls back to Automatic and still allows manual choices.
+    const blocked = await context.newPage();
+    blocked.on('pageerror', error => { console.error(error.message); process.exitCode = 1; });
+    await blocked.addInitScript(() => Object.defineProperty(window, 'localStorage', {
+      get() { throw new DOMException('Blocked', 'SecurityError'); },
+    }));
+    await blocked.goto(origin);
+    await blocked.locator('.time__button').click();
+    await blocked.waitForFunction(() => document.querySelector('#weather-status')?.textContent === 'Local weather · Rain');
+    assert.equal(await blocked.locator('.time__weather select').inputValue(), 'auto');
+    await blocked.locator('.time__weather select').selectOption('snow');
+    await blocked.waitForFunction(() => document.querySelector('#weather-status')?.textContent === 'Manual · Snow');
+    console.log('PASS blocked storage falls back to Automatic');
   } finally {
     await close();
     if (video) console.log('Recording', path.basename(await video.path()));
