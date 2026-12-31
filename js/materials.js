@@ -55,16 +55,7 @@ export const CLAY_VERTEX = /* glsl */ `
   }
 `;
 
-const CLAY_FRAGMENT = /* glsl */ `
-  uniform sampler2D tPaint, tSky, tLamps;
-  uniform float uMirror, uTime, uScreen; // uScreen: 1 on screen, 0 for the water to use
-  uniform vec4 uBeside; // the model between this one and the light: x, z, radius, height
-  varying vec2 vUv;
-  varying vec3 vN, vW, vP, vL;
-  ${SUNLIGHT}
-  ${SHADE}
-  ${POOL}
-  ${DEVELOP}
+export const HANDMADE = /* glsl */ `
   float hash3(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
   float lumps(vec3 p) {
     vec3 i = floor(p), f = fract(p);
@@ -82,6 +73,32 @@ const CLAY_FRAGMENT = /* glsl */ `
     float d = dot(px, a);
     return normalize(abs(d) * n - sign(d) * (dFdx(h) * a + dFdy(h) * b) + n * 1e-12);
   }
+`;
+
+// The next model along the shelf keeps some of the light off this one.
+export const BESIDE = /* glsl */ `
+  uniform vec4 uBeside; // the model between this one and the light: x, z, radius, height
+  float beside(vec3 p) {
+    if (uBeside.z <= 0.0) return 1.0;
+    float flatSun = length(uSun.xz);
+    vec2 l = uSun.xz / flatSun, q = uBeside.xy - p.xz;
+    float aside = abs(q.x * l.y - q.y * l.x), ahead = dot(q, l);
+    float over = p.y + max(ahead - uBeside.z, 0.0) * uSun.y / flatSun;
+    return 1.0 - 0.85 * step(0.0, ahead) * (1.0 - smoothstep(uBeside.z * 0.5, uBeside.z * 1.1, aside)) * (1.0 - smoothstep(0.3, uBeside.w, over));
+  }
+`;
+
+const CLAY_FRAGMENT = /* glsl */ `
+  uniform sampler2D tPaint, tSky, tLamps;
+  uniform float uMirror, uTime, uScreen; // uScreen: 1 on screen, 0 for the water to use
+  varying vec2 vUv;
+  varying vec3 vN, vW, vP, vL;
+  ${SUNLIGHT}
+  ${SHADE}
+  ${POOL}
+  ${DEVELOP}
+  ${HANDMADE}
+  ${BESIDE}
   void main() {
     if (uMirror > 0.0 && vL.y < uMirror - 0.02) discard;
     vec3 paint = texture2D(tPaint, vUv).rgb;
@@ -111,14 +128,7 @@ const CLAY_FRAGMENT = /* glsl */ `
       lamps *= dim;
     }
     vec3 sun = clamp(dot(n, to), 0.0, 1.0) * sunlight(from + uAt, uTime) * (mirrored ? quickShade(from + side * 0.03) : shade(from, side)) * through;
-    // The next model along the shelf keeps some of the light off this one.
-    if (uBeside.z > 0.0) {
-      float flatSun = length(uSun.xz);
-      vec2 l = uSun.xz / flatSun, q = uBeside.xy - vP.xz;
-      float aside = abs(q.x * l.y - q.y * l.x), ahead = dot(q, l);
-      float over = vP.y + max(ahead - uBeside.z, 0.0) * uSun.y / flatSun;
-      sun *= 1.0 - 0.85 * step(0.0, ahead) * (1.0 - smoothstep(uBeside.z * 0.5, uBeside.z * 1.1, aside)) * (1.0 - smoothstep(0.3, uBeside.w, over));
-    }
+    sun *= beside(vP);
     // Light thrown back up by the water dances over whatever stands beside it.
     vec3 up = vec3(-uSun.x, uSun.y, -uSun.z);
     float rise = max(-deep, 0.0) / max(up.y, 0.1);

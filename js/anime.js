@@ -1,43 +1,40 @@
 // Dawn Boulevard as the anime-world skill would draw it: sunlight in two clear
 // tones with blue shade between, leaves and grass that gather into lit and shaded
-// clumps, one great cloud, and light that glows and falls in shafts. Colours and
-// brushwork are the skill's own (https://github.com/oscarqht/anime-world-skill),
-// brought down to the size of a toy. Unlike the clay of the other worlds this one
-// is painted: its colours are what the eye sees, not amounts of light.
+// clumps, one great cloud, and light that glows and falls in shafts. Brushwork and
+// colours are the skill's own (https://github.com/oscarqht/anime-world-skill),
+// brought down to the size of a toy. The light is the shelf's: the same sun, window
+// and room as on the clay of the other worlds, so it is as bright and as warm as they
+// are at any hour. Only the way it is laid on is a painter's.
 
-import { CLAY_VERTEX, NOISE, THREE } from './materials.js';
+import { BESIDE, CLAY_VERTEX, HANDMADE, NOISE, THREE } from './materials.js';
 import { light, watchLight } from './daylight.js';
-import { SHADE, SUNLIGHT, lightUniforms } from './sunlight.js';
+import { DEVELOP, SHADE, SUNLIGHT, lightUniforms } from './sunlight.js';
 
 const GROUND = 1.08; // how high the road lies
 
 /* ---------- The colours of the hour ---------- */
 
-const hex = (h) => (typeof h === 'string' ? [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255) : h);
+const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
 
-// lit and dim multiply a colour in the sun and in the shade, lift is the blue air
-// added to the shade, and edge the thin warm line between the two. sky and earth
-// tint what faces up or down, near and far are the mist, and cloud goes from its
-// deepest shade to full sun. tone: colour kept, how far bright spots burn out,
-// glow, shafts of light.
+// How a painter leans the light of the hour: cool is what the shade turns to, and edge
+// the thin line between light and shade. tone: colour kept, glow, shafts of light.
 const LOOKS = {
-  day: { lit: [1.16, 1.175, 1.195], dim: [0.63, 0.71, 0.87], lift: [0.04, 0.06, 0.105], edge: [1.06, 0.93, 0.92], sky: '#9cc8ff', earth: '#c9c4b4', near: '#becff0', far: '#f0f5fc', cloud: ['#8aa8e2', '#b6cdf2', '#ecf4ff', [1.14, 1.16, 1.2]], rays: [0.93, 0.975, 1], grade: [0.955, 1, 1.065], tone: [0.86, 0.9, 0.62, 0.64] },
-  evening: { lit: [1.41, 1.15, 0.92], dim: [0.7, 0.67, 0.85], lift: [0.06, 0.045, 0.1], edge: [1.1, 0.8, 0.74], sky: '#a9a6e0', earth: '#eab894', near: '#cdb0cc', far: '#ffdcbc', cloud: ['#8d86c0', '#c99fc0', '#ffb59c', [1.06, 0.92, 0.76]], rays: [1, 0.85, 0.64], grade: [1, 0.985, 1.02], tone: [0.92, 0.78, 0.7, 0.7] },
-  night: { lit: [0.64, 0.79, 1.08], dim: [0.265, 0.325, 0.51], lift: [0.02, 0.035, 0.085], edge: [0.92, 0.98, 1.12], sky: '#425596', earth: '#3c4066', near: '#3a4c86', far: '#6076b2', cloud: ['#25336a', '#374a84', '#5a6fae', '#93a8da'], rays: [0.74, 0.86, 1], grade: [0.96, 1, 1.05], tone: [0.78, 0.45, 0.85, 0.3] },
-  rain: { lit: [0.9, 0.935, 0.985], dim: [0.66, 0.72, 0.86], lift: [0.02, 0.03, 0.06], edge: [1, 0.99, 0.99], sky: '#a9b8cc', earth: '#a8a8ac', near: '#a9b8ca', far: '#cfd9e3', cloud: ['#8f9fb4', '#a5b4c6', '#c0ccd8', '#dae2ea'], rays: [0.93, 0.97, 1], grade: [0.97, 1, 1.04], tone: [0.8, 0.25, 0.42, 0.05] },
-  snow: { lit: [1.02, 1.05, 1.11], dim: [0.62, 0.7, 0.92], lift: [0.02, 0.035, 0.08], edge: [1.02, 0.97, 0.97], sky: '#b4c8ea', earth: '#c4cbd8', near: '#bccbe2', far: '#e4ebf4', cloud: ['#9dafcc', '#b9c8de', '#d6e0ee', '#f1f5fb'], rays: [0.93, 0.97, 1], grade: [0.96, 1, 1.05], tone: [0.84, 0.55, 0.52, 0.18] },
+  day: { cool: [0.74, 0.95, 1.42], edge: [1.16, 0.86, 0.80], tone: [1.04, 0.36, 0.40] },
+  evening: { cool: [0.80, 0.86, 1.52], edge: [1.22, 0.74, 0.62], tone: [1.12, 0.42, 0.45] },
+  night: { cool: [0.80, 0.94, 1.26], edge: [0.88, 0.97, 1.20], tone: [1, 0.80, 0.28] },
+  rain: { cool: [0.90, 1, 1.14], edge: [1, 0.98, 0.98], tone: [1, 0.30, 0.05] },
+  snow: { cool: [0.85, 0.98, 1.24], edge: [1.04, 0.94, 0.94], tone: [1, 0.34, 0.12] },
 };
 const HOURS = [[0, 'night'], [5.3, 'night'], [6.5, 'evening'], [8.2, 'day'], [15.8, 'day'], [17.5, 'evening'], [18.8, 'evening'], [20, 'night'], [24, 'night']];
 
-const NAMES = { lit: 'uLit', dim: 'uDim', lift: 'uLift', edge: 'uEdge', sky: 'uSkyTint', earth: 'uEarthTint', near: 'uNear', far: 'uFar', rays: 'uRays', grade: 'uGrade' };
-const flat = (look) => [...Object.keys(NAMES).flatMap((k) => hex(look[k])), ...look.cloud.flatMap(hex), ...look.tone];
-const PAINTS = Object.fromEntries(Object.entries(LOOKS).map(([name, look]) => [name, flat(look)]));
+const PAINTS = Object.fromEntries(Object.entries(LOOKS).map(([name, { cool, edge, tone }]) => [name, [...cool, ...edge, ...tone]]));
 const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
 
 const look = {
-  ...Object.fromEntries(Object.values(NAMES).map((name) => [name, { value: new THREE.Vector3() }])),
-  uCloud: { value: Array.from({ length: 4 }, () => new THREE.Vector3()) },
-  uTone: { value: new THREE.Vector4() },
+  uCool: { value: new THREE.Vector3() },
+  uEdge: { value: new THREE.Vector3() },
+  uTone: { value: new THREE.Vector3() },
+  uRays: { value: new THREE.Vector3() }, // the colour of the shafts: the sun's or the moon's
   uKey: { value: 1 }, // none while the sun and the moon change places
 };
 
@@ -45,37 +42,36 @@ watchLight(({ minutes, weather, key }) => {
   const hour = minutes / 60, i = Math.max(1, HOURS.findIndex(([h]) => h > hour)), [from, a] = HOURS[i - 1], [to, b] = HOURS[i], k = (hour - from) / (to - from);
   const dark = (a === 'night') * (1 - k) + (b === 'night') * k;
   let paint = mix(PAINTS[a], PAINTS[b], k);
-  if (weather !== 'clear') {
-    paint = mix(paint, PAINTS[weather === 'snow' ? 'snow' : 'rain'], 0.9 * (1 - dark));
-    if (weather === 'storm') paint = paint.map((v, k) => (k < 24 || (k > 29 && k < 42) ? v * (0.74 + 0.1 * dark) : v)); // all but the rays and the grade
-  }
-  Object.values(NAMES).forEach((name, k) => look[name].value.fromArray(paint, k * 3));
-  look.uCloud.value.forEach((v, k) => v.fromArray(paint, 30 + k * 3));
-  look.uTone.value.fromArray(paint, 42);
+  if (weather !== 'clear') paint = mix(paint, PAINTS[weather === 'snow' ? 'snow' : 'rain'], 0.9 * (1 - dark));
+  [look.uCool, look.uEdge, look.uTone].forEach(({ value }, i) => value.fromArray(paint, i * 3));
+  look.uRays.value.fromArray(key.map((v) => (v / 1.9) ** 0.45));
   look.uKey.value = Math.min(1, Math.max(...key) / 0.3);
 });
 
 /* ---------- What every brush shares ---------- */
 
 const PAINTER = /* glsl */ `
-  uniform vec3 uLit, uDim, uLift, uEdge, uSkyTint, uEarthTint, uNear, uFar, uCloud[4], uRays, uGrade, uAt;
-  uniform vec4 uTone;
+  uniform vec3 uCool, uEdge, uTone, uRays, uAt;
   uniform float uKey, uBeat; // uBeat: time in twelfths of a second, as in drawn animation
   uniform vec2 uYaw;
   uniform vec3 uLampsAt[6];
+  ${DEVELOP}
+  ${BESIDE}
   vec3 toModel(vec3 w) { return vec3(w.x * uYaw.x - w.z * uYaw.y, w.y, w.x * uYaw.y + w.z * uYaw.x); }
-  vec3 plus(vec3 c, vec3 light) { return pow(pow(max(c, 0.0), vec3(2.2)) + light, vec3(0.4545)); }
-  // The window and its leaves dim the sun here less than they do elsewhere.
-  float throughWindow(vec3 p) { return mix(0.45, 1.0, smoothstep(0.1, 0.45, dot(sunlight(p + uAt, uTime), vec3(0.333)))); }
-  // Two tones, a warm edge, and blue shade that is never grey.
-  vec3 anime(vec3 c, vec3 n, float open, float brush, float sun) {
-    float facing = dot(n, uSun) + brush, m = smoothstep(0.0, 0.1, facing) * sun;
-    vec3 lit = c * uLit * mix(0.88, 1.05, smoothstep(0.06, 0.72, facing));
-    vec3 dim = c * uDim + uLift * (0.35 + 0.65 * dot(c, vec3(0.333)));
-    dim += c * uSkyTint * max(n.y, 0.0) * 0.13 + c * uEarthTint * (max(-n.y, 0.0) * 0.16 + 0.03);
-    c = mix(dim, lit, m);
-    c = mix(c, c * uEdge, m * (1.0 - m) * 2.4);
-    return c * mix(vec3(0.60, 0.55, 0.76), vec3(1.0), open);
+  // The skill's colours are pale, for a bright screen. Next to painted clay they need
+  // more body. What grows stays green in the warm light of the room.
+  vec3 pigment(vec3 c) { return c * pow(dot(c, vec3(0.2126, 0.7152, 0.0722)) + 0.02, 0.55); }
+  vec3 leafy(vec3 c) { return pigment(pow(c, vec3(2.2))) * vec3(0.84, 1.0, 0.95); }
+  // The window and its leaves shade this world as they do the others, but with the
+  // clear edges that light under trees has in a drawing.
+  float throughWindow(vec3 p) {
+    float light = dot(sunlight(p + uAt, uTime), vec3(0.333));
+    return mix(smoothstep(0.10, 0.52, light), light, uDiffuse) * beside(p);
+  }
+  // Two tones, a warm edge, and blue shade that is never grey. sky: how much of the
+  // room's light gets here, high: how squarely the sun falls on it.
+  vec3 lay(vec3 c, vec3 sky, float sun, float high) {
+    return c * (uRoom * 1.4 * sky * mix(uCool, vec3(1.0), sun) + uKeyLight * sun * high) * mix(vec3(1.0), uEdge, sun * (1.0 - sun) * 2.4);
   }
   // What the lamps give a leaf or a blade: a cone of light, as in the bake, and a
   // little around the lamp itself.
@@ -91,23 +87,21 @@ const PAINTER = /* glsl */ `
   // Lamplight takes over from the moon's in pools with a clear edge, instead of
   // adding to it: blue and orange together would only make grey.
   vec3 lamplit(vec3 c, vec3 paint, float light) {
-    return mix(c, paint * vec3(1.34, 1.02, 0.62) + 0.02, (0.25 * smoothstep(0.02, 0.3, light) + 0.7 * smoothstep(0.24, 0.62, light)) * smoothstep(0.9, 1.4, uLamps));
+    return mix(c, paint * vec3(0.92, 0.52, 0.19), (0.25 * smoothstep(0.02, 0.3, light) + 0.7 * smoothstep(0.24, 0.62, light)) * smoothstep(0.9, 1.4, uLamps));
   }
   // The far end of the road is a hundred metres off, so it is paler, and mist
   // lies where the cloud begins.
+  vec3 mist(float far) { return 0.46 * (uRoom * 0.95 * uCool + uKeyLight * 0.32 * far); }
   vec3 haze(vec3 c, vec3 l) {
     float far = smoothstep(1.2, -1.9, l.z), low = exp(-max(l.y - ${GROUND}, 0.0) * 5.0) * smoothstep(-0.25, -1.3, l.z);
-    return mix(c, mix(uNear, uFar, far), clamp(0.5 * far * far + 0.85 * low, 0.0, 0.92));
+    return mix(c, mist(far), clamp(0.34 * far * far + 0.7 * low, 0.0, 0.85));
   }
-  // Bright spots burn out towards white, darks lean to violet, colour is held back.
-  vec3 finish(vec3 c) {
-    float top = max(c.r, max(c.g, c.b));
-    c = min(mix(c, top * mix(vec3(1.0), uRays, 0.35), smoothstep(0.84, 1.34, top) * uTone.y), 1.0);
+  // The same film as for the clay. Only the darks lean to violet.
+  vec3 finish(vec3 c, vec3 v, float reach) {
+    c = develop(c + beams(cameraPosition + uAt, -v, reach, uAt.y, uTime) * 0.42);
     float l = dot(c, vec3(0.3, 0.59, 0.11));
     c = mix(vec3(l), c, uTone.x);
-    c = mix(c, c * c * (3.0 - 2.0 * c), 0.14);
-    c = mix(c, vec3(0.23, 0.22, 0.38) * min(1.0, uLit.g), 0.16 * (1.0 - smoothstep(0.0, 0.3, l)));
-    return c * mix(uGrade, vec3(1.0), smoothstep(0.7, 1.0, l));
+    return mix(c, vec3(0.20, 0.18, 0.34), 0.14 * (1.0 - smoothstep(0.0, 0.3, l)));
   }
 `;
 
@@ -245,12 +239,11 @@ const CLOUD = /* glsl */ `
     }
     return vec3(vec2(light, where) / max(1.0 - clear, 1e-3), smoothstep(0.03, 0.9, 1.0 - clear));
   }
-  // Four tones from shade to sun, paler towards the foot.
-  vec3 cloudTint(float light, float height) {
-    vec3 c = mix(uCloud[0], uCloud[1], smoothstep(0.04, 0.24, light));
-    c = mix(c, uCloud[2], smoothstep(0.30, 0.46, light));
-    c = mix(c, uCloud[3], smoothstep(0.52, 0.72, light));
-    return mix(c, uFar, 0.6 * exp(-max(height - ${GROUND}, 0.0) * 4.0));
+  // Four tones from shade to sun, lost in the mist towards the foot.
+  vec3 cloudLit(float light, float height) {
+    float sun = 0.2 * smoothstep(0.04, 0.24, light) + 0.35 * smoothstep(0.30, 0.46, light) + 0.45 * smoothstep(0.52, 0.72, light);
+    vec3 c = vec3(0.57, 0.55, 0.57) * (uRoom * 1.4 * mix(0.6, 0.9, sun) * mix(uCool * vec3(0.86, 1.0, 1.16), vec3(1.0), sun) + uKeyLight * 0.62 * sun);
+    return mix(c, mist(1.0), 0.6 * exp(-max(height - ${GROUND}, 0.0) * 4.0));
   }
   /** Lays the cloud over something that stands in it or behind it. */
   vec3 inCloud(vec3 c, vec3 at) {
@@ -258,7 +251,7 @@ const CLOUD = /* glsl */ `
     if (at.z > LOW.z + SPAN.z && eye.z > at.z) return c;
     float far = length(ray);
     vec3 k = meet(eye, ray / far, far, 26, 0.0);
-    return mix(c, cloudTint(k.x, at.y), k.z);
+    return mix(c, cloudLit(k.x, at.y), k.z);
   }
 `;
 
@@ -274,8 +267,8 @@ const LOOK_AT_CLOUD = /* glsl */ `
     vec3 eye = toModel(cameraPosition), ray = normalize(toModel(far.xyz / far.w - cameraPosition));
     vec3 k = meet(eye, ray, 1e3, 56, 1.0), at = cameraPosition + normalize(far.xyz / far.w - cameraPosition) * k.y;
     if (k.z <= 0.0) { gl_FragColor = vec4(0.0); return; }
-    vec3 c = finish(cloudTint(k.x * mix(0.62, 1.0, throughWindow(at)) * mix(0.35, 1.0, uKey), at.y));
-    gl_FragColor = vec4(plus(c, beams(cameraPosition + uAt, normalize(at - cameraPosition), k.y, uAt.y, uTime) * 0.4), 1.0) * k.z;
+    vec3 c = cloudLit(k.x * mix(0.5, 1.0, throughWindow(at)) * mix(0.35, 1.0, uKey), at.y);
+    gl_FragColor = vec4(finish(c, normalize(cameraPosition - at), k.y), 1.0) * k.z;
   }
 `;
 
@@ -298,9 +291,8 @@ const GRASS = /* glsl */ `
   vec3 green(float v) {
     v = clamp(v, 0.0, 0.9999) * 6.0;
     int i = int(v);
-    return mix(uRamp[i], uRamp[i + 1], smoothstep(0.15, 0.85, fract(v)));
+    return leafy(mix(uRamp[i], uRamp[i + 1], smoothstep(0.15, 0.85, fract(v))));
   }
-  vec3 grassLit(vec3 c, float sun) { return mix(c * uDim * vec3(1.02, 1.10, 0.84) + uLift * vec3(0.5, 0.75, 0.55), c * uLit * 0.9, sun); }
 `;
 
 const SOLID_FRAGMENT = /* glsl */ `
@@ -314,28 +306,31 @@ const SOLID_FRAGMENT = /* glsl */ `
   ${PAINTER}
   ${CLOUD}
   ${GRASS}
+  ${HANDMADE}
   void main() {
-    vec3 n = normalize(vN), up = toModel(n), v = cameraPosition - vW;
+    vec3 n = normalize(vN), up = toModel(n), clay = handmade(n), v = cameraPosition - vW;
     float reach = length(v);
     v /= reach;
-    vec3 paint = pow(texture2D(tPaint, vUv).rgb, vec3(0.4545));
-    float open = smoothstep(0.02, 0.42, dot(texture2D(tSky, vUv).rgb, vec3(0.333)));
+    vec3 raw = texture2D(tPaint, vUv).rgb, seen = pow(raw, vec3(0.4545)), sky = texture2D(tSky, vUv).rgb;
     vec2 q = abs(up.y) > 0.6 ? vL.xz : abs(up.x) > abs(up.z) ? vL.zy : vL.xy;
     float brush = vnoise(q * vec2(5.0, 9.0)) - 0.5, bristle = vnoise(q * vec2(16.0, 34.0) + 7.0) - 0.5;
-    float sun = smoothstep(0.25, 0.75, shade(vP, n) + brush * 0.12) * throughWindow(vP) * uKey;
-    vec3 c = anime(paint * (1.0 + brush * 0.10 + bristle * 0.06), n, open, bristle * 0.1, sun);
+    float facing = dot(n, uSun) + bristle * 0.1;
+    float sun = smoothstep(0.0, 0.1, facing) * smoothstep(0.25, 0.75, shade(vP, n) + brush * 0.12) * throughWindow(vP) * uKey;
+    vec3 paint = pigment(raw) * vec3(1.05, 0.91, 0.84) * (1.0 + brush * 0.22 + bristle * 0.13);
     // The lawns are the only things painted this green.
-    float lawn = smoothstep(0.2, 0.32, paint.g - paint.b + brush * 0.1);
-    if (lawn > 0.0) c = mix(c, grassLit(green(meadow(vL.xz, dot(up, uSunHere) - uSunHere.y) - 0.07 + bristle * 0.12), sun) * mix(vec3(0.66, 0.66, 0.82), vec3(1.0), open), lawn);
-    c += uLit * pow(1.0 - max(dot(n, v), 0.0), 4.0) * max(dot(n, uSun) + 0.3, 0.0) * 0.1 * sun;
+    float lawn = smoothstep(0.2, 0.32, seen.g - seen.b + brush * 0.1);
+    if (lawn > 0.0) paint = mix(paint, green(meadow(vL.xz, dot(up, uSunHere) - uSunHere.y) - 0.07 + bristle * 0.12), lawn);
+    vec3 c = lay(paint, sky, sun, mix(0.40, 0.80, smoothstep(0.06, 0.95, facing)));
+    // The sheen of the clay it is modelled in.
+    float rim = pow(1.0 - clamp(dot(clay, v), 0.0, 1.0), 3.0);
+    c += (c * rim * 0.28 + uKeyLight * sun * pow(clamp(dot(clay, normalize(uSun + v)), 0.0, 1.0), 22.0) * 0.07) * (1.0 - lawn);
     // A thin line where one face turns into the next.
-    c = mix(c, c * vec3(0.46, 0.41, 0.56), 0.45 * smoothstep(0.3, 1.1, length(fwidth(n))) * (1.0 - lawn));
+    c *= mix(vec3(1.0), vec3(0.42, 0.35, 0.52), 0.6 * smoothstep(0.3, 1.1, length(fwidth(n))) * (1.0 - lawn));
     // Lamps are off by day, but their glass is still bright.
-    float glass = 1.0 - smoothstep(0.0, 0.12, max(paint.r, max(paint.g, paint.b)));
+    float glass = 1.0 - smoothstep(0.0, 0.12, max(seen.r, max(seen.g, seen.b)));
     vec3 lamps = texture2D(tLamps, vUv).rgb * 2.0;
-    c = plus(lamplit(c, paint, lamps.r / max(pow(paint.r, 2.2), 0.03) * (1.0 - glass)), lamps * uLamps * glass);
-    c = finish(inCloud(haze(c, vL), vL));
-    gl_FragColor = vec4(plus(c, beams(cameraPosition + uAt, -v, reach, uAt.y, uTime) * 0.4), 1.0);
+    c = lamplit(c, paint, lamps.r / max(raw.r, 0.03) * (1.0 - glass)) + lamps * uLamps * glass;
+    gl_FragColor = vec4(finish(inCloud(haze(c, vL), vL), v, reach), 1.0);
   }
 `;
 
@@ -493,17 +488,13 @@ const LEAF_FRAGMENT = /* glsl */ `
     vec3 p = mix(vMiddle, vP, 0.65) + clump * 0.055;
     float shadow = 0.28 * quickShade(p) + 0.18 * (quickShade(p + vec3(0.016, 0.006, 0.0)) + quickShade(p + vec3(-0.006, 0.016, 0.0)) + quickShade(p + vec3(-0.012, -0.006, 0.01)) + quickShade(p + vec3(0.006, -0.016, -0.01)));
     float facing = dot(n, uSide), sun = smoothstep(-0.02, 0.1, facing) * smoothstep(0.2, 0.7, shadow) * throughWindow(vMiddle) * uKey;
-    vec3 paint = vC * (0.86 + 0.26 * tone);
-    vec3 dim = paint * uDim * vec3(0.86, 0.96, 1.14) + uLift * vec3(0.7, 0.95, 1.35);
-    vec3 lit = mix(paint * uLit * 0.86, paint * uLit * vec3(1.16, 1.12, 0.96) + vec3(0.05, 0.045, 0.0), smoothstep(0.42, 0.6, facing + (tone - 0.5) * 0.35));
-    vec3 c = mix(dim, lit, sun);
-    c = mix(c * vec3(0.74, 0.76, 0.94), c, clamp(vOpen + 0.25 * sun, 0.0, 1.0));
-    c = mix(c, c * uEdge, sun * (1.0 - sun) * 1.4);
+    float bright = smoothstep(0.42, 0.6, facing + (tone - 0.5) * 0.35);
+    vec3 paint = leafy(vC) * (0.74 + 0.56 * tone);
+    vec3 c = lay(paint * mix(vec3(1.0), vec3(1.12, 1.06, 0.80), bright * sun), vec3(mix(0.22, 0.55, vOpen)), sun, mix(0.44, 0.86, bright));
     c = lamplit(c, paint, lampsAt(vL, toModel(n)));
-    c = finish(inCloud(haze(c, vL), vL));
     vec3 v = cameraPosition - vP;
     float reach = length(v);
-    gl_FragColor = vec4(plus(c, beams(cameraPosition + uAt, -v / reach, reach, uAt.y, uTime) * 0.4), 1.0);
+    gl_FragColor = vec4(finish(inCloud(haze(c, vL), vL), v / reach, reach), 1.0);
   }
 `;
 
@@ -582,11 +573,10 @@ const GRASS_FRAGMENT = /* glsl */ `
   ${GRASS}
   void main() {
     float sun = smoothstep(0.25, 0.7, quickShade(vP + vec3(0.0, 0.03, 0.0))) * throughWindow(vP) * uKey;
-    vec3 c = lamplit(grassLit(vC, sun), vC, lampsAt(vL, vec3(0.0, 1.0, 0.0)));
-    c = finish(inCloud(haze(c, vL), vL));
+    vec3 c = lamplit(lay(vC, vec3(0.5), sun, 0.70), vC, lampsAt(vL, vec3(0.0, 1.0, 0.0)));
     vec3 v = cameraPosition - vP;
     float reach = length(v);
-    gl_FragColor = vec4(plus(c, beams(cameraPosition + uAt, -v / reach, reach, uAt.y, uTime) * 0.4), 1.0);
+    gl_FragColor = vec4(finish(inCloud(haze(c, vL), vL), v / reach, reach), 1.0);
   }
 `;
 
@@ -653,13 +643,12 @@ const SPREAD = /* glsl */ `
 
 const GLOW = /* glsl */ `
   uniform sampler2D tShot, tNear, tMid, tWide, tShafts;
-  uniform vec3 uRays;
-  uniform vec4 uTone;
+  uniform vec3 uRays, uTone;
   varying vec2 vUv;
   void main() {
     vec3 g = texture2D(tNear, vUv).rgb * 0.4 + texture2D(tMid, vUv).rgb * 0.36 + texture2D(tWide, vUv).rgb * 0.44;
-    g = mix(g, dot(g, vec3(0.3, 0.59, 0.11)) * uRays, 0.45) * uTone.z * 0.5;
-    vec3 s = uRays * texture2D(tShafts, vUv).r * uTone.w;
+    g = mix(g, dot(g, vec3(0.3, 0.59, 0.11)) * uRays, 0.45) * uTone.y * 0.5;
+    vec3 s = uRays * texture2D(tShafts, vUv).r * uTone.z;
     // Around the model it has to be gone by the edge of the canvas.
     vec2 rim = smoothstep(vec2(0.0), vec2(0.08), min(vUv, 1.0 - vUv));
     gl_FragColor = vec4((1.0 - (1.0 - min(g, 1.0)) * (1.0 - min(s, 1.0))) * mix(rim.x * rim.y, 1.0, texture2D(tShot, vUv).a), 0.0);
