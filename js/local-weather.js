@@ -1,6 +1,20 @@
 import { WEATHER, setWeather } from './daylight.js';
 
 const REFRESH = 15 * 60_000;
+const STORE = 'tiny-worlds:weather';
+
+// The last choice in the menu: 'auto' or one of the manual weathers.
+function readChoice() {
+  try {
+    const saved = localStorage.getItem(STORE);
+    if (saved === 'auto' || Object.hasOwn(WEATHER, saved)) return saved;
+  } catch { /* storage may be blocked */ }
+  return 'auto';
+}
+
+function rememberChoice(value) {
+  try { localStorage.setItem(STORE, value); } catch { /* storage may be blocked */ }
+}
 
 // Open-Meteo WMO codes. Clouds and fog leave the window dry.
 function condition(code) {
@@ -70,13 +84,18 @@ export function setupLocalWeather(select, status) {
     }
   }
 
+  function apply() {
+    if (select.value === 'auto') refresh();
+    else display([select.value, WEATHER[select.value].label], 'Manual');
+  }
+
   select.addEventListener('change', () => {
     clearTimeout(timer);
     request?.abort();
     request = null;
-    if (select.value === 'auto') refresh();
-    else display([select.value, WEATHER[select.value].label], 'Manual');
+    rememberChoice(select.value);
+    apply();
   });
-  select.value = 'auto';
-  refresh();
+  select.value = readChoice();
+  apply();
 }
