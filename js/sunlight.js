@@ -394,8 +394,8 @@ export class ShadeMap {
     if (!sharp && this.target.width > FLAT) this.target.setSize(FLAT, FLAT);
   }
 
-  /** Aim along the light at balls [x, y, z, radius], then draw `scene`. */
-  render(renderer, scene, balls) {
+  /** Aim along the light at balls [x, y, z, radius], then draw `scene`, and whatever else casts a shadow. */
+  render(renderer, scene, balls, also) {
     const { x, y } = this, sun = lightUniforms.uSun.value;
     x.set(sun.z, 0, -sun.x).normalize();
     y.crossVectors(sun, x);
@@ -418,6 +418,7 @@ export class ShadeMap {
     renderer.setClearColor(0xffffff, 1);
     renderer.clear();
     renderer.render(scene, this.camera);
+    if (also) renderer.render(also, this.camera);
     renderer.setClearColor(0x000000, 0);
   }
 }

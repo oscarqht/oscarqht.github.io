@@ -77,6 +77,16 @@ export const WORLDS = {
       fire: [[1.08, 0.86, 1.02, 0.17, 0.13], [1.42, 0.86, 1.05, 0.15, 0.55], [1.24, 0.9, 1.06, 0.25, 0.31], [1.02, 0.76, 1.24, 0.12, 0.77], [1.36, 0.78, 1.26, 0.14, 0.92]],
     },
   },
+  'anime-world-skill': {
+    ...data['anime-world-skill'],
+    lawns: [[0.875, 1.99, -1.7, 1.985, 1.5], [-1.985, -1.25, -1.7, 1.985, 1.13]], // where grass grows: x and z, from and to, and how high the ground is there
+    petal: [0.72, 0.76, 0.42],
+    sprites: {
+      glow: glows('anime-world-skill', 0.13),
+      // A few leaves, off the wall of trees and off the young ones.
+      fall: [...scatter(7, [0.9, 1.7], [2.1, 2.5], [-0.9, 1.1], 0.03), ...scatter(4, [-1.8, -1.5], [2, 2.4], [0.9, 1.7], 0.028)],
+    },
+  },
 };
 
 // Fetch and read a file, trying again if the connection drops part-way.

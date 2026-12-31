@@ -512,9 +512,11 @@ def studio(w, samples=64):
     fo = bpy.data.objects.new('fill', fill)
     fo.rotation_euler = Vector((-0.75, 0.55, -0.5)).to_track_quat('-Z', 'Y').to_euler()
     sc.collection.objects.link(fo)
-    for p, e in w.lights:
-        l = bpy.data.lights.new('lamp', 'POINT')
+    for p, e, *cone in w.lights:  # with a cone, in degrees, a lamp only shines down
+        l = bpy.data.lights.new('lamp', 'SPOT' if cone else 'POINT')
         l.energy, l.color, l.shadow_soft_size = 2.6 * e, (1.0, 0.56, 0.2), 0.05
+        if cone:
+            l.spot_size, l.spot_blend = math.radians(cone[0]), 0.9
         lo = bpy.data.objects.new('lamp', l)
         lo.location = p
         lo.visible_camera = False

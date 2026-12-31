@@ -8,7 +8,7 @@ import { light as daylight } from './daylight.js';
 import { SHADE, SUNLIGHT, ShadeMap, WALL_Z, WAVES, lightUniforms } from './sunlight.js';
 import { placeOn, reducedMotion, sharpness, surroundings } from './stage.js';
 
-const MOST = 5; // models, and boards on a phone
+const MOST = 6; // models, and boards on a phone
 // Between two boards the wall is seen straight on: from the back edge of the
 // upper board, and from just above the models on the lower one, in units above
 // the middle of each view. Otherwise the pattern would kink where they meet.
@@ -355,6 +355,7 @@ export class Room {
         copy.frustumCulled = false;
         group.add(copy);
       }
+      if (stage.anime) group.add(...stage.anime.casters(this.shade, stage.shared.uAt));
       this.casts.set(stage, group);
     }
     group.rotation.y = stage.spin.rotation.y;

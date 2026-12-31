@@ -8,7 +8,7 @@ import { DEVELOP, SHADE, SUNLIGHT, WALL_Z, WAVES, lightUniforms } from './sunlig
 
 export { THREE };
 
-const NOISE = /* glsl */ `
+export const NOISE = /* glsl */ `
   float hash(vec2 p) { p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
   float vnoise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
@@ -38,7 +38,7 @@ const POOL = /* glsl */ `
   }
 `;
 
-const CLAY_VERTEX = /* glsl */ `
+export const CLAY_VERTEX = /* glsl */ `
   varying vec2 vUv;
   varying vec3 vN, vW, vP, vL; // normal, where it is drawn, where it stands, in the model
   uniform float uMirror; // water level for the reflection pass, or -1
