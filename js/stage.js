@@ -1,13 +1,13 @@
 // One interactive diorama: a model on its own canvas in live sun or moonlight,
-// water that refracts, focuses and mirrors it, and rigid drag-to-turn controls.
+// water that refracts, focuses and mirrors it, and a camera to drag around it.
 
 import {
   CAUSTIC_SIZE, THREE, boltCloud, castMaterial, causticMaterial, clayMaterial, fallGeometry, fallMaterial, nearestMaterial, sharedUniforms, shieldGeometry, shieldMaterial, spriteCloud, waterGeometry, waterMaterial,
 } from './materials.js';
 import { Anime } from './anime.js';
 import { light as daylight } from './daylight.js';
-import { ShadeMap } from './sunlight.js';
-import { coast, shelf } from './shelf.js';
+import { HALL, ShadeMap } from './sunlight.js';
+import { COAST, coast, shelf } from './shelf.js';
 
 const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 export const reducedMotion = () => motionQuery.matches;
@@ -43,6 +43,9 @@ const LAYOUTS = {
   // foot: share of the canvas height left below the base for its shadow.
   viewer: { fov: 22, pitch: 0.55, foot: 0.09, head: 0.05, side: 0.04, maxDpr: 2, zoom: [0.8, 2.4], pitchRange: [0.16, 1.15] },
 };
+// Radians for a drag across the whole enlarged view. Like the shelves, it never
+// coasts faster than such a drag in a second.
+const ACROSS = 4.4, FASTEST = ACROSS / 1000;
 
 // All models on a shelf are seen by one camera, each through its own window.
 // styles.css says where the camera is and where each model stands, because it
@@ -140,7 +143,7 @@ function textureFrom(image, { srgb = true, mips = true, renderer }) {
 export class DioramaStage {
   constructor({ world, assets }) {
     this.world = world;
-    this.restYaw = world.yaw ?? -0.62;
+    this.yaw = world.yaw ?? -0.62; // how it stands, on the shelf and enlarged
 
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'diorama__canvas';
@@ -153,12 +156,12 @@ export class DioramaStage {
     this.camera = new THREE.PerspectiveCamera(20, 1, 0.5, 60);
     this.target = new THREE.Vector3();
     this.place = { x: 0, z: 0 };
-    this.turn = 0;
     this.build(assets);
 
     // Motion state
-    this.yaw = this.restYaw;
-    this.yawVel = 0;
+    this.angle = 0; // where the camera stands around the model, as in shelf.js
+    this.home = 0; // the same, when the model left the shelf
+    this.speed = 0; // radians a millisecond
     this.pitch = LAYOUTS.viewer.pitch;
     this.pitchTarget = this.pitch;
     this.zoom = 1;
@@ -347,13 +350,15 @@ export class DioramaStage {
     this.pointers.clear();
     this.pinch = null;
     this.dragging = false;
-    this.yawVel = 0;
-    this.yaw = this.restYaw;
+    this.speed = 0;
     if (mode === 'viewer') {
       this.canvas.style.translate = '';
       this.bindPointer(host);
     }
     this.shade.sharp = mode === 'viewer';
+    // The shelves have one long wall, and nobody sees the back of a model there.
+    this.shared.uHall.value.x = mode === 'viewer' ? HALL[0] : 1e4;
+    this.shared.uBounce.value = mode === 'viewer' ? 0.6 : 0;
     this.zoom = this.zoomEased = mode === 'card' ? 1 : 1.12;
     if (mode === 'viewer') host.style.touchAction = 'none';
     this.resizeObserver?.disconnect();
@@ -396,10 +401,9 @@ export class DioramaStage {
 
   // The model always stands at the origin, so its place on the shelf is taken
   // off the camera instead.
-  placeCamera(distance, targetY, pitch) {
+  placeCamera(distance, targetY, pitch, angle = this.angle) {
     this.target.set(-this.place.x, targetY, -this.place.z);
     const radius = Math.cos(pitch) * distance;
-    const angle = this.mode === 'card' ? shelf.angle : 0;
     this.camera.position.set(-Math.sin(angle) * radius, Math.sin(pitch) * distance, Math.cos(angle) * radius).add(this.target);
     this.camera.lookAt(this.target);
     this.camera.updateMatrixWorld();
@@ -423,7 +427,6 @@ export class DioramaStage {
       const next = host && Math.abs(host.getBoundingClientRect().top - level) < 4 && placeOn(host);
       return next ? [next.x - place.x, next.z - place.z, 2.5, 2.6] : [0, 0, 0, 0];
     });
-    this.turn = 0;
   }
 
   // Move the canvas window with its model. Offset the lens by exactly the
@@ -443,11 +446,11 @@ export class DioramaStage {
   fit() {
     const layout = LAYOUTS.viewer;
     const cam = this.camera;
-    // Models at the ends of the shelf are seen from one side. Keep facing that
+    // Models at the ends of the shelf are seen from one side. Start from that
     // side, so nothing jumps when the model leaves the shelf.
     if (this.place.unit) {
       const radius = this.place.away * Math.cos(this.place.tilt);
-      this.turn = Math.atan2(this.place.x + radius * shelf.sin, radius * shelf.cos - this.place.z);
+      this.angle = this.home = Math.atan2(this.place.x + radius * shelf.sin, radius * shelf.cos - this.place.z);
     }
     this.place = { x: 0, z: 0 };
     this.shades = null;
@@ -471,7 +474,7 @@ export class DioramaStage {
     const side = 1 - 2 * layout.side;
     const v = new THREE.Vector3();
     const measure = (distance, targetY) => {
-      this.placeCamera(distance, targetY, layout.pitch);
+      this.placeCamera(distance, targetY, layout.pitch, 0);
       let minY = Infinity, maxY = -Infinity, maxX = 0;
       for (const p of FRAME_POINTS) {
         v.copy(p).project(cam);
@@ -506,8 +509,9 @@ export class DioramaStage {
   /** Like shelfSpot, for wherever the model is drawn right now. */
   spot() {
     const box = this.canvas.getBoundingClientRect();
-    const at = new THREE.Vector3(0, MIDDLE, 0).project(this.camera);
-    const beside = new THREE.Vector3(1, MIDDLE, 0).project(this.camera);
+    const at = new THREE.Vector3(0, MIDDLE, 0);
+    const beside = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0).add(at).project(this.camera);
+    at.project(this.camera);
     return {
       x: box.left + ((at.x + 1) / 2) * box.width,
       y: box.top + ((1 - at.y) / 2) * box.height,
@@ -535,7 +539,8 @@ export class DioramaStage {
     on('pointermove', (e) => this.onMove(e));
     on('pointerup', (e) => this.onUp(e));
     on('pointercancel', (e) => this.onUp(e));
-    on('lostpointercapture', (e) => this.onUp(e));
+    // A touch on the canvas may give up its own capture for the host's.
+    on('lostpointercapture', (e) => { if (e.target === host) this.onUp(e); });
     on('wheel', (e) => this.onWheel(e), { passive: false });
   }
 
@@ -546,7 +551,7 @@ export class DioramaStage {
     if (this.pointers.size === 1) {
       this.lastMoveAt = performance.now();
       this.dragging = true;
-      this.yawVel = 0;
+      this.speed = 0;
     } else if (this.pointers.size === 2) {
       const [a, b] = [...this.pointers.values()];
       this.pinch = { distance: Math.hypot(a.x - b.x, a.y - b.y), zoom: this.zoom };
@@ -570,12 +575,11 @@ export class DioramaStage {
     p.x = e.clientX;
     p.y = e.clientY;
     const now = performance.now();
-    const dt = Math.max(8, now - this.lastMoveAt) / 1000;
+    const dt = Math.max(8, now - this.lastMoveAt);
     this.lastMoveAt = now;
-    const k = 4.4 / Math.max(this.width, 260);
-    const dyaw = dx * k;
-    this.yaw += dyaw;
-    this.yawVel = this.yawVel * 0.5 + (dyaw / dt) * 0.5;
+    const k = ACROSS / Math.max(this.width, 260);
+    this.angle += dx * k;
+    this.speed = clamp(0.5 * (this.speed + (dx * k) / dt), -FASTEST, FASTEST);
     this.pitchTarget = clamp(this.pitchTarget + dy * k * 0.7, ...LAYOUTS.viewer.pitchRange);
     this.dirty = true;
   }
@@ -587,7 +591,7 @@ export class DioramaStage {
     if (this.pointers.size < 2) this.pinch = null;
     if (this.pointers.size === 0) {
       this.dragging = false;
-      if (performance.now() - this.lastMoveAt > 90) this.yawVel = 0;
+      if (performance.now() - this.lastMoveAt > 90) this.speed = 0;
     }
   }
 
@@ -598,20 +602,20 @@ export class DioramaStage {
   }
 
   /** Turn by keyboard. */
-  nudge(dyaw, dpitch = 0) {
-    if (reducedMotion()) this.yaw += dyaw;
-    else this.yawVel += dyaw * 6;
+  nudge(turn, dpitch = 0) {
+    if (reducedMotion()) this.angle += turn;
+    else this.speed = clamp(this.speed + turn / COAST, -FASTEST, FASTEST);
     this.pitchTarget = clamp(this.pitchTarget + dpitch, ...LAYOUTS.viewer.pitchRange);
     this.dirty = true;
   }
 
-  // Unwind the viewer's rotation by the shortest path as the model shrinks.
+  // Go back around the model by the shortest way as it shrinks.
   returnToShelf(animation) {
     this.listening.abort();
-    this.yawVel = 0;
+    this.speed = 0;
     this.zoom = this.zoomEased;
-    const angle = this.yaw - this.restYaw;
-    this.returning = { animation, yaw: Math.atan2(Math.sin(angle), Math.cos(angle)), pitch: this.pitch };
+    const way = this.angle - this.home;
+    this.returning = { animation, way: Math.atan2(Math.sin(way), Math.cos(way)), pitch: this.pitch };
   }
 
   setVisible(visible) {
@@ -641,22 +645,23 @@ export class DioramaStage {
     const dt = this.lastT ? Math.min(0.05, t - this.lastT) : 1 / 60;
     this.lastT = t;
     const reduce = reducedMotion();
-    const turning = !this.dragging && !reduce && this.yawVel !== 0;
+    const turning = !this.dragging && !reduce && this.speed !== 0;
 
     if (this.dragging) {
-      if (performance.now() - this.lastMoveAt > 60) this.yawVel *= Math.exp(-14 * dt);
+      if (performance.now() - this.lastMoveAt > 60) this.speed *= Math.exp(-14 * dt);
     } else if (reduce) {
-      this.yawVel = 0;
+      this.speed = 0;
     } else {
-      this.yaw += this.yawVel * dt;
-      this.yawVel *= Math.exp(-3 * dt);
-      if (Math.abs(this.yawVel) < 0.003) this.yawVel = 0;
+      const left = Math.exp((-1000 * dt) / COAST);
+      this.angle += this.speed * COAST * (1 - left);
+      this.speed *= left;
+      if (Math.abs(this.speed) < 0.000008) this.speed = 0;
     }
 
     if (this.returning) {
-      const { animation, yaw, pitch } = this.returning;
+      const { animation, way, pitch } = this.returning;
       const k = animation.effect.getComputedTiming().progress ?? 0;
-      this.yaw = this.restYaw + yaw * (1 - k);
+      this.angle = this.home + way * (1 - k);
       this.pitch = this.pitchTarget = pitch + (LAYOUTS.viewer.pitch - pitch) * k;
       this.dirty = true;
     }
@@ -676,8 +681,7 @@ export class DioramaStage {
   }
 
   draw(t = reducedMotion() ? 0 : performance.now() / 1000) {
-    const { renderer, camera, shared } = this;
-    const yaw = this.yaw + this.turn;
+    const { renderer, camera, shared, yaw } = this;
     this.spin.rotation.y = this.liveSpin.rotation.y = yaw;
     this.float(t);
     this.bolts?.fire(t);
@@ -760,13 +764,10 @@ export class DioramaStage {
     behind.scissor.set(left, low, Math.max(1, Math.ceil(x1 * behind.width) - left), Math.max(1, Math.ceil(y1 * behind.height) - low));
   }
 
-  /** Render a still at the resting angle and return it as a PNG data URL. */
+  /** Render a still and return it as a PNG data URL. */
   capture() {
-    const yaw = this.yaw;
-    this.yaw = this.restYaw;
     this.draw(0);
     const url = this.canvas.toDataURL('image/png');
-    this.yaw = yaw;
     this.dirty = true;
     return url;
   }

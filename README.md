@@ -2,7 +2,7 @@
 
 **A shelf of tiny worlds** is Oscar's personal project portfolio, published with GitHub Pages.
 
-Each project is a small handmade-looking model on one of two wooden shelves. Drag sideways anywhere on the wall, wood or models to see the shelves from another angle. The view coasts briefly after a quick drag. Click or tap a model to turn, tilt and zoom it independently. Going back restores its place and keeps the shelf angle.
+Each project is a small handmade-looking model on one of two wooden shelves. Drag sideways anywhere on the wall, wood or models to see the shelves from another angle. The view coasts briefly after a quick drag. Click or tap a model to look closer. There, drag anywhere to go all the way around it and to look from higher or lower, with the room, the light and the shadows turning along, and scroll or pinch to zoom. Going back restores its place and keeps the shelf angle.
 
 | Project | Diorama | Repository |
 | --- | --- | --- |
@@ -46,11 +46,12 @@ Each project is a small handmade-looking model on one of two wooden shelves. Dra
 - **Weather:** rain, a heavy storm or snow, chosen in the same panel, only change the light that comes through the window. Drops of all sizes, most of them tiny, slide down the glass at their own pace, each with a dark rim and a bright middle, storm water comes down in sheets with an occasional flash of lightning, and snowflakes drift past while snow lies on the window's bars. Their light and shadow fall on the wall, the wood and the models together with the window's own.
 - **Water:** one set of waves does everything. It bends the view of what is underneath, gathers the sunlight into moving lines on the bed, tints it with the distance travelled, throws ripples back onto nearby walls, and mirrors the scenery and the sunlit wall. Light that crosses a pool lands on the shelf tinted.
 - **Shield and fire:** also drawn live. The shield is a clear blue shell that gets denser towards its outline, and the flames and smoke are flat pictures made of moving noise that always face the viewer. Okimora's ports fire at random around the soldiers. The Blender scene works out beforehand what each bolt hits, so the sparks fly from the right spot and no soldier is hit.
-- **Painted world:** Anime World Skill is the one diorama that isn't clay. Its road, lamps and trunks come from Blender like everything else, but `js/anime.js` paints them as the skill does, in two clear tones with blue shade. It grows the leaves from cards that take their light from the crown they belong to, and the grass from blades that share one field of light with the ground. The cloud is a real volume, lit again whenever the sun moves or the model turns. Bright spots glow, and shafts of light fall wherever the trees let the sun through. The sun, the window's shadows and the exposure are the same as on the clay, so it is as bright and as warm as its neighbours. Only the tint of the shade and the strength of the glow change with the hour and the weather.
+- **Painted world:** Anime World Skill is the one diorama that isn't clay. Its road, lamps and trunks come from Blender like everything else, but `js/anime.js` paints them as the skill does, in two clear tones with blue shade. It grows the leaves from cards that take their light from the crown they belong to, and the grass from blades that share one field of light with the ground. The cloud is a real volume, lit again whenever the sun moves. Bright spots glow, and shafts of light fall wherever the trees let the sun through. The sun, the window's shadows and the exposure are the same as on the clay, so it is as bright and as warm as its neighbours. Only the tint of the shade and the strength of the glow change with the hour and the weather.
 - **Shelves:** the camera orbits at a fixed distance and field of view. Each model is drawn through its own window onto that view. The heading and captions turn with the shelves. `styles.css` draws the wood and sets the camera and model positions that `js/stage.js` and `js/room.js` use for the models and light. Three models share each shelf on desktop. Phones give each model its own short shelf with room for both ends to swing into view.
+- **Enlarged view:** here too the camera moves and the model stands still, so its light and shadows stay where they were on the shelf. The wall behind the shelves goes on around the model as a room with wide round corners. The part of it between the camera and the model is left out, and the sunny wall lights the back of the model a little.
 - **Scrolling:** the shelves keep their size and the page scrolls when they don't fit. The light is drawn onto the page itself, so windows, leaves and shadows stay on the wall and the wood. Between two shelves the pattern on the wall runs on without a seam.
 - **Model motion:** the miniature holds its angle at rest, while effects such as rippling water, fire and drifting clouds keep moving. Opening and closing the viewer smoothly moves the miniature between the shelf and the enlarged view.
-- **Keyboard:** Use ←/→ to turn the shelves. Tab to a diorama and press Enter or Space to open it. In the larger view, ←/→ turn that model, ↑/↓ tilt it and Esc returns to the page.
+- **Keyboard:** Use ←/→ to turn the shelves. Tab to a diorama and press Enter or Space to open it. In the larger view, ←/→ go around the model, ↑/↓ look from lower or higher and Esc returns to the page.
 - **Reduced motion:** with `prefers-reduced-motion`, the viewer opens and closes instantly, momentum is off, water, clouds and leaf shadows hold still, and Okimora holds its fire.
 - **Fallback:** without WebGL or JavaScript, each diorama shows a still image of itself.
 
@@ -61,12 +62,12 @@ index.html                    Page markup and the enlarged viewer dialog
 styles.css                    All styling
 js/main.js                    Loads each world when it nears the screen and runs the viewer
 js/shelf.js                   Shared shelf camera angle, drag gestures, momentum and keyboard controls
-js/stage.js                   Rendering passes, framing, drag controls and rigid rotation
+js/stage.js                   Rendering passes, framing and the camera around the enlarged model
 js/materials.js               Shaders: clay, water, waterfall, shield, bolts, glows, fire
 js/anime.js                   The painted look of Anime World Skill: leaves, grass, cloud, glow, shafts of light
 js/daylight.js                The hours: where the sun and moon stand and the colour of their light
-js/sunlight.js                Shared light: window, leaves, beams, shadows and waves
-js/room.js                    Light and shadow on the wall and the shelf
+js/sunlight.js                Shared light: window, leaves, beams, shadows, waves and the walls of the room
+js/room.js                    Light and shadow on the wall, the shelf and the room of the enlarged view
 js/time-panel.js              The time of day button and panel
 js/worlds.js                  Live details of each world: ripples, waterfall, glows, petals, shield, bolts, fire
 js/world-data.js              Positions exported from Blender (generated)

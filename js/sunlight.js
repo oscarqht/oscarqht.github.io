@@ -318,6 +318,40 @@ export const SHADE = /* glsl */ `
   }
 `;
 
+// The enlarged view can be turned all the way round, so its wall goes all the way
+// round as well: the one behind the shelves, and three more with wide round
+// corners between them. x is where the model stands along the back wall.
+export const HALL = [18, 11]; // half the room, across and from back to front
+export const WALLS = /* glsl */ `
+  uniform vec2 uHall;
+  // The walls are where x and z, both to the fourth, make 1.
+  vec2 inHall(vec3 p, float x) { return (p.xz - vec2(x, ${WALL_Z.toFixed(1)} + uHall.y)) / uHall; }
+  /** Which way the nearest wall faces, and how far off it is. */
+  vec4 nearWall(vec3 p, float x) {
+    vec2 q = inHall(p, x);
+    float m = sqrt(length(q * q)) + 1e-4;
+    vec2 k = q / m;
+    k *= k * k / uHall;
+    float l = max(length(k), 1e-5);
+    return vec4(-k.x / l, 0.0, -k.y / l, (1.0 - m) / l);
+  }
+  /** How far a ray goes before it meets the wall on the far side. The one between
+      the eye and the model is left out, as on a stage. A ray that goes past the
+      room ends where it comes closest, so the wall never shows an edge. */
+  float toWall(vec3 from, vec3 ray, float x) {
+    vec2 o = inHall(from, x), d = ray.xz / uHall + 1e-6, k = sign(d) * pow(abs(d), vec2(1.0 / 3.0));
+    float near = -dot(o, k) / dot(d, k), dd = dot(d, d), far = -dot(o, d) / dd;
+    vec2 q = o + d * far;
+    // Start outside the room, and close in on the wall.
+    far += sqrt(max(2.0 - dot(q, q), 0.0) / dd);
+    for (int i = 0; i < 7; i++) {
+      q = o + d * far;
+      far = max(far - (dot(q * q * q, q) - 1.0) / max(4.0 * dot(q * q * q, d), 1e-6), near);
+    }
+    return far;
+  }
+`;
+
 // The water's surface: slow swells, short ripples, and rings around whatever
 // stands in it. Gives height and slope, so the light bent by the surface and
 // the light thrown on the floor below come from the very same waves.

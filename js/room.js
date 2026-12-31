@@ -5,7 +5,7 @@
 
 import { THREE, castMaterial } from './materials.js';
 import { light as daylight } from './daylight.js';
-import { SHADE, SUNLIGHT, ShadeMap, WALL_Z, WAVES, lightUniforms } from './sunlight.js';
+import { HALL, SHADE, SUNLIGHT, ShadeMap, WALLS, WALL_Z, WAVES, lightUniforms } from './sunlight.js';
 import { placeOn, reducedMotion, sharpness, surroundings } from './stage.js';
 import { shelf } from './shelf.js';
 
@@ -28,6 +28,7 @@ const FRAGMENT = /* glsl */ `
   uniform vec2 uPoolDepths[${MOST}];
   ${SUNLIGHT}
   ${SHADE}
+  ${WALLS}
   ${WAVES}
   const vec3 TOP = vec3(0.875, 0.72, 0.53), FRONT = vec3(0.80, 0.57, 0.35), WALL = vec3(0.945, 0.87, 0.76);
 
@@ -47,7 +48,7 @@ const FRAGMENT = /* glsl */ `
   // Blending two full perspective views here would fold the window shadows.
   vec3 wallAt(int i, vec2 px, vec3 eye, vec3 ray) {
     const float wallZ = ${WALL_Z.toFixed(1)};
-    if (uFloor > 0.5) return eye + ray * ((wallZ - eye.z) / ray.z);
+    if (uFloor > 0.5) return eye + ray * toWall(eye, ray, uAim[i].x);
     vec4 board = uBoard[i];
     float aim = uAim[i].y - board.w, across = (px.x - board.x) / board.z;
     float x = (across * (uView.x + uView.y * aim - uView.z * uOrbit.x * wallZ) - uView.x * uOrbit.y * wallZ)
@@ -111,7 +112,7 @@ const FRAGMENT = /* glsl */ `
 
     // Which of the three is seen here, with smooth edges.
     float d = box(top.xz - vec2(0.0, -0.65), vec2(uHalf, 3.95), 0.16);
-    float onTop = uFloor > 0.5 ? step(${WALL_Z.toFixed(1)}, top.z) : clamp(0.5 - d / max(fwidth(d), 1e-4), 0.0, 1.0);
+    float onTop = uFloor > 0.5 ? step(dot(top - eye, ray), dot(wall - eye, ray)) : clamp(0.5 - d / max(fwidth(d), 1e-4), 0.0, 1.0);
     d = max(abs(front.x) - uHalf, max(front.y - level, level - 0.42 - front.y));
     float onFront = uFloor > 0.5 ? 0.0 : clamp(0.5 - d / max(fwidth(d), 1e-4), 0.0, 1.0);
 
@@ -129,7 +130,8 @@ const FRAGMENT = /* glsl */ `
       }
     }
     vec3 p = onTop > 0.5 ? top : onFront > 0.5 ? front : wall;
-    vec3 nTop = vec3(0.0, 1.0, 0.0), nWall = vec3(0.0, 0.0, 1.0);
+    vec4 nearest = uFloor > 0.5 ? nearWall(p, uAim[i].x) : vec4(0.0, 0.0, 1.0, 0.0);
+    vec3 nTop = vec3(0.0, 1.0, 0.0), nWall = nearest.xyz;
     vec3 n = onTop > 0.5 ? nTop : onFront > 0.5 ? face : nWall;
     vec3 sun = sunlight(p, uTime) * shade(p, n) * throughPools(p);
 
@@ -144,9 +146,11 @@ const FRAGMENT = /* glsl */ `
     }
     float corner = 0.0;
     if (uFloor > 0.5) {
-      // The floor of the enlarged view curves up into the wall.
-      float c = p.z > ${(WALL_Z + 0.001).toFixed(3)} ? 0.5 - 0.5 * smoothstep(0.0, 2.2, p.z - ${WALL_Z.toFixed(1)}) : 0.5 + 0.5 * smoothstep(0.0, 2.2, p.y - level);
-      nTop = nWall = normalize(mix(vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), c));
+      // The floor of the enlarged view curves up into the wall, and lies flat
+      // where that wall is left out because the eye is behind it.
+      float c = 0.5 * smoothstep(0.0, 3.0, dot(eye - p, nWall) + nearest.w), bend = 3.4 - 1.2 * nWall.z;
+      c = onTop > 0.5 ? c - c * smoothstep(0.0, bend, nearest.w) : mix(c, 1.0, smoothstep(0.0, bend, p.y - level));
+      nTop = nWall = normalize(mix(nTop, nWall, c));
     } else {
       // Behind the wall the board has ended. Negative light there would
       // feed pow() in sheet() even where the board has zero coverage.
@@ -199,7 +203,7 @@ export class Room {
     this.uniforms = {
       ...lightUniforms,
       uTree: { value: new THREE.Vector2(0, 8.7) },
-      uTime: { value: 0 }, uScale: { value: 1 }, uHeight: { value: 1 }, uHalf: { value: 1 }, uFloor: { value: viewer ? 1 : 0 },
+      uTime: { value: 0 }, uScale: { value: 1 }, uHeight: { value: 1 }, uHalf: { value: 1 }, uFloor: { value: viewer ? 1 : 0 }, uHall: { value: new THREE.Vector2(...HALL) },
       uView: { value: new THREE.Vector3() },
       uOrbit: { value: new THREE.Vector2(1, 0) },
       uBoards: { value: 1 }, uModels: { value: 0 },
@@ -279,6 +283,7 @@ export class Room {
       u.uBoard.value[0].set(box.left + box.width / 2 - area.left, box.top + box.height / 2 - area.top, unit, stage.at.y);
       u.uAim.value[0].set(stage.at.x, stage.at.y + stage.fitTargetY, stage.at.z);
       u.uView.value.set(away, Math.sin(stage.pitch), Math.cos(stage.pitch));
+      u.uOrbit.value.set(Math.cos(stage.angle), Math.sin(stage.angle));
       u.uTree.value.copy(stage.shared.uTree.value);
       return area;
     }

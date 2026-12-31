@@ -39,6 +39,24 @@ async function run(phone) {
         boards: room.uniforms.uBoard.value.map((board) => board.toArray()),
       };
     });
+    // Enlarged, the camera goes round the model. The room is drawn by another
+    // renderer: see how far apart the two put the corners of the base.
+    const around = (i) => page.evaluate(async (i) => {
+      const { surroundings } = await import('/js/stage.js');
+      const { stage } = window.__tinyWorlds[i], room = [...surroundings].find((r) => r.viewer);
+      const { uView, uOrbit, uBoard, uAim } = room.uniforms, aim = uAim.value[0], board = uBoard.value[0];
+      const [away, sin, cos] = uView.value.toArray(), [c, s] = uOrbit.value.toArray();
+      const box = stage.canvas.getBoundingClientRect(), area = room.canvas.parentElement.getBoundingClientRect();
+      const error = Math.max(...[[-2, -2], [2, -2], [2, 2], [-2, 2]].map(([x, z]) => {
+        const seen = stage.target.clone().set(x, 0, z).project(stage.camera);
+        const right = x + stage.at.x - aim.x, up = stage.at.y - aim.y, front = z + stage.at.z - aim.z;
+        const near = front * c - right * s, size = (board.z * away) / (away - near * cos - up * sin);
+        return Math.hypot(
+          box.left + ((seen.x + 1) / 2) * box.width - area.left - board.x - (right * c + front * s) * size,
+          box.top + ((1 - seen.y) / 2) * box.height - area.top - board.y + (up * cos - near * sin) * size);
+      }));
+      return { angle: stage.angle, home: stage.home, yaw: stage.spin.rotation.y, still: stage.spin.rotation.y === stage.yaw, error };
+    }, i);
     const front = await framing();
     const checkOrbit = async (turned) => {
       await page.waitForFunction((a) => window.__tinyWorlds[0].stage.angle === a, turned);
@@ -70,13 +88,19 @@ async function run(phone) {
       await touch('touchMove', [{ x: 100, y: 300 }, { x: 290, y: 300 }]);
       await touch('touchEnd', []);
       await page.waitForFunction(() => window.__tinyWorlds[0].stage.zoom > 1.5);
+      const { angle: from } = await around(0);
+      await swipe(150, 90, 90, 2);
+      await page.waitForFunction((a) => window.__tinyWorlds[0].stage.angle > a + 0.9, from);
+      await page.waitForTimeout(60);
+      const { still, error } = await around(0);
+      assert(still && error < 0.5);
       await page.locator('[data-viewer-close]').tap();
       await swipe(180, 530, 2, -330);
       await page.waitForFunction(() => scrollY > 200);
       await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
       await page.waitForFunction((a) => window.__tinyWorlds[5].stage?.angle === a, turned);
       assert.equal(await angle(), turned);
-      console.log('PASS touch drag, pinch, back, native vertical scroll and last shelf angle', turned);
+      console.log('PASS touch drag on the shelf and enlarged, pinch, back, native vertical scroll and last shelf angle', turned);
     } else {
       const drag = async (x, y, dx) => {
         await page.mouse.move(x, y);
@@ -103,7 +127,7 @@ async function run(phone) {
       const maxError = await page.evaluate(async () => {
         const { shelfSpot } = await import('/js/stage.js');
         return Math.max(...window.__tinyWorlds.map(({ host, stage }) => {
-          if (stage.spin.rotation.y !== stage.restYaw) throw new Error('Model turned on shelf');
+          if (stage.spin.rotation.y !== stage.yaw) throw new Error('Model turned on shelf');
           const a = shelfSpot(host), b = stage.spot();
           return Math.hypot(a.x - b.x, a.y - b.y);
         }));
@@ -121,20 +145,52 @@ async function run(phone) {
         await page.mouse.wheel(0, -150);
         await page.waitForFunction((i) => {
           const s = window.__tinyWorlds[i].stage;
-          return s.yaw !== s.restYaw && s.zoomEased > 1.12 && s.pitch < 0.55;
+          return s.angle > s.home && s.zoomEased > 1.12 && s.pitch < 0.55;
         }, i);
         await key('Escape');
         await viewer.waitFor({ state: 'hidden' });
         assert.equal(await angle(), -0.3);
         assert(await page.evaluate((i) => {
           const s = window.__tinyWorlds[i].stage;
-          return s.spin.rotation.y === s.restYaw && s.zoom === 1 && s.yawVel === 0;
+          return s.angle === -0.3 && s.spin.rotation.y === s.yaw && s.zoom === 1 && s.speed === 0;
         }, i));
       }
+      // Drag from the model, the wall, beside the card and between the buttons,
+      // all the way round and tilted both ways.
+      const middle = await spot(1);
+      await page.mouse.click(middle.x, middle.y);
+      await viewer.waitFor();
+      await page.waitForTimeout(100);
+      const start = await around(1);
+      assert(start.error < 0.5);
+      let worst = 0, before = start.angle;
+      for (const [x, y, dx, dy] of [[500, 700, 500, 0], [80, 160, 560, 150], [30, 1340, 560, 40], [600, 28, 560, 0], [640, 700, 0, -600]]) {
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + dx, y + dy, { steps: 8 });
+        await page.mouse.up();
+        await page.waitForTimeout(400);
+        const now = await around(1);
+        assert(now.still && now.yaw === start.yaw, 'The model turned instead of the view');
+        assert(Math.abs(now.angle - before - (4.4 * dx) / 1280) < 1e-6);
+        assert(await viewer.isVisible());
+        worst = Math.max(worst, now.error);
+        before = now.angle;
+      }
+      assert(before - start.angle > 2 * Math.PI && worst < 0.5);
+      await key('Escape');
+      await viewer.waitFor({ state: 'hidden' });
+      assert.equal(await angle(), -0.3);
+      console.log('PASS enlarged view turns the whole room, once round from anywhere, max error (px)', worst);
+      await page.evaluate(() => window.__tinyWorlds[5].host.focus());
       await key('Enter');
       await viewer.waitFor();
+      await key('ArrowRight');
       await page.locator('[data-viewer-next]').click();
       await page.waitForFunction(() => window.__tinyWorlds[0].stage.mode === 'viewer');
+      await page.waitForTimeout(100);
+      const next = await around(0);
+      assert(next.angle === next.home && next.error < 0.5);
       await key('Escape');
       await viewer.waitFor({ state: 'hidden' });
       await page.locator('.time__button').click();

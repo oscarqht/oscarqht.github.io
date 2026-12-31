@@ -1,6 +1,8 @@
 // The boards have separate vertical origins on the page but share one orbit.
 // Positive angles bring the left end closer. Only the viewing direction changes.
 const LIMIT = 0.3;
+// Milliseconds a turn takes to die down once it is let go, here and enlarged.
+export const COAST = 115;
 export const shelf = { angle: 0, cos: 1, sin: 0 };
 let velocity = 0, released = 0;
 
@@ -22,9 +24,9 @@ function turn(angle) {
 export function coast(now, reduce) {
   if (reduce) velocity = 0;
   if (!velocity || now <= released) return;
-  const decay = Math.exp(-(now - released) / 115);
+  const decay = Math.exp(-(now - released) / COAST);
   released = now;
-  turn(shelf.angle + velocity * 115 * (1 - decay));
+  turn(shelf.angle + velocity * COAST * (1 - decay));
   velocity *= decay;
   if (Math.abs(velocity) < 0.000008) velocity = 0;
 }
