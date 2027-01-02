@@ -144,7 +144,7 @@ const FRAGMENT = /* glsl */ `
       dTop *= 1.0 - (0.5 * exp(-away * 4.0) + 0.16 * exp(-away * 1.1)) * exp(-abs(o.y) * 2.0);
       glow += vec3(1.0, 0.47, 0.15) * uModel[k].w * max(uLamps - 0.75, 0.0) * exp(-away * 1.2 - abs(o.y) * 0.4);
     }
-    float corner = 0.0;
+    float shelfShade = 0.0;
     if (uFloor > 0.5) {
       // The floor of the enlarged view curves up into the wall, and lies flat
       // where that wall is left out because the eye is behind it.
@@ -155,12 +155,22 @@ const FRAGMENT = /* glsl */ `
       // Behind the wall the board has ended. Negative light there would
       // feed pow() in sheet() even where the board has zero coverage.
       dTop *= 1.0 - 0.22 * exp(-max(top.z - ${WALL_Z.toFixed(1)}, 0.0) * 1.3);
+      // Trace towards the key light through each board's volume. A board can
+      // cast across a page seam, so the shadow isn't limited to row i.
+      vec3 dir = uSun + (step(0.0, uSun) * 2.0 - 1.0) * 1e-4;
+      for (int k = 0; k < uBoards; k++) {
+        float y = uBoard[k].w;
+        vec3 a = (vec3(-uHalf, y - 0.42, ${WALL_Z.toFixed(1)}) - wall) / dir;
+        vec3 b = (vec3(uHalf, y, 3.3) - wall) / dir;
+        vec3 lo = min(a, b), hi = max(a, b);
+        float enter = max(max(lo.x, lo.y), max(lo.z, 0.0));
+        float leave = min(min(hi.x, hi.y), hi.z);
+        float soft = min(0.08 + 0.028 * enter, 0.3);
+        shelfShade = max(shelfShade, smoothstep(-soft, soft, leave - enter));
+      }
+      shelfShade *= 1.0 - 0.48 * uDiffuse;
       float below = level - wall.y;
       if (below > 0.0) {
-        // The board keeps the sun off the wall underneath.
-        vec3 h = wall + uSun * below / uSun.y;
-        float soft = 0.06 + 0.07 * below / uSun.y;
-        corner = smoothstep(-soft, soft, 3.3 - h.z) * smoothstep(-soft, soft, uHalf - abs(h.x)) * (1.0 - 2.0 * seam) * (1.0 - 0.48 * uDiffuse);
         // Keep leaf shade light down there, behind the captions, and drops dim.
         float calm = smoothstep(0.0, 0.8, below) * (1.0 - 2.0 * seam);
         dWall /= mix(1.0, sky, calm);
@@ -170,7 +180,7 @@ const FRAGMENT = /* glsl */ `
         dWall *= 1.0 - 0.2 * exp(below * 1.3) * smoothstep(0.3, -0.3, abs(wall.x) - uHalf);
       }
     }
-    vec3 onWall = plainLight(dWall, max(dot(nWall, uSun), 0.0) * sun * (1.0 - corner) + 0.5 * corner);
+    vec3 onWall = plainLight(dWall, max(dot(nWall, uSun), 0.0) * sun * (1.0 - shelfShade));
     vec3 topLit = plainLight(dTop, max(dot(nTop, uSun), 0.0) * sun) + glow;
     vec3 frontLit = plainLight(0.95 * sky, max(dot(face, uSun), 0.0) * sun) + glow * 0.4;
 
